@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru" data-theme="magic">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Волшебные шахматы</title>
+    <meta
+      name="description"
+      content="Волшебные шахматы — играйте с ботом или другом онлайн, выбирайте светлую, тёмную, классическую или магическую тему и смотрите, как фигуры разлетаются в эффектной анимации взятия."
+    />
+    <meta name="theme-color" content="#150f1e" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Шахматы" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta property="og:title" content="Волшебные шахматы" />
+    <meta
+      property="og:description"
+      content="Магические шахматы в браузере: бот, игра с другом по ссылке, четыре темы оформления и волшебное взятие фигур."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://romaaarioo.github.io/magic-chess/" />
+    <meta property="og:site_name" content="Волшебные шахматы" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:image" content="https://romaaarioo.github.io/magic-chess/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Волшебные шахматы" />
+    <meta
+      name="twitter:description"
+      content="Магические шахматы в браузере: бот, игра с другом по ссылке, четыре темы оформления и волшебное взятие фигур."
+    />
+    <meta name="twitter:image" content="https://romaaarioo.github.io/magic-chess/og-image.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="apple-touch-startup-image" href="./icons/splash-1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #150f1e;
+      }
+      #app:empty::after {
+        content: 'Зажигаем свечи…';
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: #f2e3c0;
+        font: 600 18px/1.4 system-ui, sans-serif;
+        letter-spacing: 0.02em;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>Для игры в шахматы нужен включённый JavaScript.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

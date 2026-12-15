@@ -1,0 +1,250 @@
+.fx-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+
+.fx-shake {
+  animation: boardShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.confetti-piece {
+  position: fixed;
+  top: -24px;
+  z-index: 330;
+  display: block;
+  border-radius: 2px;
+  opacity: 0.95;
+  pointer-events: none;
+  animation: confettiFall linear forwards;
+  will-change: transform;
+}
+
+@keyframes orbDrift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(4vw, -3vh, 0) scale(1.08);
+  }
+}
+
+@keyframes moteFloat {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.7);
+    opacity: 0;
+  }
+  9% {
+    opacity: var(--o, 0.5);
+  }
+  82% {
+    opacity: var(--o, 0.5);
+  }
+  100% {
+    transform: translate3d(var(--drift, 0), -108vh, 0) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes candleFlicker {
+  0% {
+    transform: translateX(-50%) scale(0.96, 1) rotate(-2deg);
+    opacity: 0.9;
+  }
+  45% {
+    transform: translateX(-51%) scale(1.02, 1.06) rotate(1deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-49%) scale(1.06, 1.12) rotate(2.5deg);
+    opacity: 0.94;
+  }
+}
+
+@keyframes dotPulse {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(0.86);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes checkSquarePulse {
+  0%,
+  100% {
+    opacity: 0.74;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes clockPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.68;
+  }
+}
+
+@keyframes doomedPulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes pieceTremble {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate(-2%, 1%) rotate(-2.5deg);
+  }
+  50% {
+    transform: translate(2%, -1%) rotate(2.5deg);
+  }
+  75% {
+    transform: translate(-1%, -1%) rotate(-1.5deg);
+  }
+}
+
+@keyframes attackerStrike {
+  0% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-4%) scale(1.17) rotate(-5deg);
+  }
+  58% {
+    transform: translateY(1%) scale(0.96) rotate(2deg);
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes promotePop {
+  0% {
+    transform: scale(0.55) rotate(-12deg);
+    filter: brightness(1.8);
+  }
+  50% {
+    transform: scale(1.18) rotate(4deg);
+    filter: brightness(1.35);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    filter: brightness(1);
+  }
+}
+
+@keyframes boardShake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  12% {
+    transform: translate3d(-0.7%, 0.4%, 0) rotate(-0.28deg);
+  }
+  26% {
+    transform: translate3d(0.65%, -0.45%, 0) rotate(0.25deg);
+  }
+  42% {
+    transform: translate3d(-0.45%, -0.3%, 0) rotate(-0.18deg);
+  }
+  58% {
+    transform: translate3d(0.35%, 0.3%, 0) rotate(0.14deg);
+  }
+  74% {
+    transform: translate3d(-0.2%, 0.15%, 0) rotate(-0.08deg);
+  }
+  88% {
+    transform: translate3d(0.1%, -0.08%, 0) rotate(0.04deg);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes confettiFall {
+  0% {
+    transform: translate3d(0, -6vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--drift, 0), 108vh, 0) rotate(var(--rot, 540deg));
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb,
+  .mote,
+  .candle-flame,
+  .status-dot,
+  .clock.is-critical,
+  .square.is-check::before,
+  .piece.is-doomed .piece-inner,
+  .piece.is-striking .piece-inner,
+  .piece.is-promoting .piece-inner,
+  .fx-shake,
+  .online-view,
+  .online-overlay,
+  .online-modal,
+  .modal-backdrop,
+  .modal {
+    animation: none !important;
+  }
+
+  .piece.is-doomed::before {
+    animation: none !important;
+  }
+
+  .confetti-piece {
+    display: none !important;
+  }
+
+  .piece,
+  .piece-inner {
+    transition-duration: 0.03s !important;
+  }
+}

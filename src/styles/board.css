@@ -1,0 +1,319 @@
+.board-frame {
+  position: relative;
+  padding: var(--board-frame-pad);
+  border: 1px solid var(--board-frame-border);
+  border-radius: calc(var(--board-radius) + 9px);
+  background: var(--board-frame-bg);
+  box-shadow: var(--board-frame-shadow);
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.board-frame::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: 0;
+  border: 1px solid var(--board-inner-line);
+  border-radius: calc(var(--board-radius) + 5px);
+  pointer-events: none;
+}
+
+.board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: var(--board-radius);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 12px 30px -14px rgba(0, 0, 0, 0.65);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.squares {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+}
+
+.square {
+  position: relative;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: filter 0.15s ease;
+}
+
+.square:focus-visible {
+  z-index: 5;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.square.sq-light {
+  background: var(--board-light-bg);
+}
+
+.square.sq-dark {
+  background: var(--board-dark-bg);
+}
+
+.coord {
+  position: absolute;
+  z-index: 3;
+  font-family: var(--font-body);
+  font-size: clamp(8px, 1.3vmin, 11px);
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  opacity: 0.92;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.coord-rank {
+  top: 5%;
+  left: 7%;
+}
+
+.coord-file {
+  right: 7%;
+  bottom: 5%;
+}
+
+.square.sq-light .coord {
+  color: var(--coord-light-square);
+}
+
+.square.sq-dark .coord {
+  color: var(--coord-dark-square);
+}
+
+.square::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.square.is-last::before {
+  background: var(--last-overlay);
+  opacity: 1;
+}
+
+.square.is-selected::before {
+  background: var(--selected-overlay);
+  opacity: 1;
+}
+
+.square.hint-from::before,
+.square.hint-to::before {
+  background: var(--hint-overlay);
+  opacity: 1;
+}
+
+.square.hint-to::before {
+  box-shadow: inset 0 0 0 2px var(--hint-ring);
+}
+
+.square.is-check::before {
+  background: var(--check-overlay);
+  opacity: 1;
+  animation: checkSquarePulse 1.05s ease-in-out infinite;
+}
+
+.square.can-move::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  width: 27%;
+  height: 27%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--hint-color);
+  box-shadow: 0 0 12px var(--hint-glow);
+  opacity: 0.86;
+  pointer-events: none;
+  transition:
+    transform 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.square.can-capture::after {
+  content: '';
+  position: absolute;
+  inset: 5%;
+  z-index: 2;
+  transform: scale(1);
+  border: clamp(3px, 0.52vmin, 5px) solid var(--hint-ring);
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 10px var(--hint-glow),
+    0 0 10px var(--hint-glow);
+  opacity: 0.9;
+  pointer-events: none;
+  transition:
+    transform 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.square.can-move:hover::after {
+  transform: translate(-50%, -50%) scale(1.2);
+  opacity: 1;
+}
+
+.square.can-capture:hover::after {
+  transform: scale(1.04);
+  opacity: 1;
+}
+
+.square.can-move:hover,
+.square.can-capture:hover {
+  filter: brightness(1.07);
+}
+
+.square.is-selected.can-move::before {
+  background: var(--selected-overlay);
+}
+
+.pieces {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.piece {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12.5%;
+  height: 12.5%;
+  transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%));
+  transition: transform 180ms cubic-bezier(0.22, 0.8, 0.25, 1);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.piece-inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 62%;
+  transition: transform 160ms ease;
+}
+
+.piece img {
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+  filter: var(--piece-filter-w);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  transition: filter 0.2s ease;
+}
+
+.piece.piece-b img {
+  filter: var(--piece-filter-b);
+}
+
+.piece.is-selected .piece-inner {
+  transform: translateY(-5%) scale(1.05);
+}
+
+.piece.is-selected::before {
+  content: '';
+  position: absolute;
+  inset: 6%;
+  z-index: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--hint-glow) 0%, transparent 68%);
+  filter: blur(4px);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.piece.is-checked .piece-inner {
+  filter: drop-shadow(0 0 12px rgba(255, 86, 72, 0.78));
+}
+
+.piece.is-doomed::before {
+  content: '';
+  position: absolute;
+  inset: 10%;
+  z-index: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 86, 72, 0.55) 0%, transparent 70%);
+  animation: doomedPulse 0.28s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.piece.is-doomed .piece-inner {
+  animation: pieceTremble 0.15s linear infinite;
+}
+
+.piece.is-striking .piece-inner {
+  animation: attackerStrike 0.38s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.piece.is-promoting .piece-inner {
+  animation: promotePop 0.62s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@media (max-width: 760px) {
+  .board-frame {
+    padding: 7px;
+    border-radius: calc(var(--board-radius) + 6px);
+  }
+
+  .board-frame::before {
+    inset: 3px;
+    border-radius: calc(var(--board-radius) + 3px);
+  }
+
+  .coord {
+    font-size: 8px;
+  }
+
+  .captured {
+    gap: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .board-frame {
+    padding: 5px;
+  }
+}
