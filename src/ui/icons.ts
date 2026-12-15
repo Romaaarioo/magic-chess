@@ -29,6 +29,22 @@ const ICONS = {
   arrowLeft: `<path d="M19 12H5"/><path d="m11 18-6-6 6-6"/>`,
   crown: `<path d="m3 7 4.5 4L12 4l4.5 7L21 7l-2 11H5z"/><path d="M6 21h12"/>`,
   swords: `<path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="M14.5 6H21v6.5"/><path d="M9.5 1H3v6.5l11.5 10"/><path d="m5 14 4 4"/><path d="m19 21 2-2"/>`,
+  hat: `<path d="M4 20h16"/><path d="M6 20 12 3l6 17"/><path d="M8.5 14c2.2.7 4.8.7 7 0"/><path d="M11 8.5h2"/><path d="m12 3 1.4 2.4"/>`,
+  palette: `<path d="M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h4a4 4 0 0 0 4-4c0-3.3-3.6-6-8-6z"/><circle cx="7.5" cy="11" r=".8" fill="currentColor" stroke="none"/><circle cx="10" cy="7.5" r=".8" fill="currentColor" stroke="none"/><circle cx="14.5" cy="7" r=".8" fill="currentColor" stroke="none"/>`,
+  chart: `<path d="M4 20V4"/><path d="M4 20h16"/><path d="m7 15 4-5 3 3 5-7"/>`,
+  firework: `<path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.8 2.8M16.2 16.2 19 19M19 5l-2.8 2.8M7.8 16.2 5 19"/><circle cx="12" cy="12" r="2.2"/>`,
+  stars: `<path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/><path d="m5 14 .6 1.7L7.3 16l-1.7.6L5 18.3l-.6-1.7L2.7 16l1.7-.3z"/>`,
+  cloud: `<path d="M17.5 19H7a5 5 0 1 1 1.7-9.7A6 6 0 0 1 20 12.5 4 4 0 0 1 17.5 19z"/>`,
+  upload: `<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/>`,
+  trash: `<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m6 7 1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>`,
+  play: `<path d="m8 5 11 7-11 7z"/>`,
+  chevronLeft: `<path d="m15 18-6-6 6-6"/>`,
+  chevronRight: `<path d="m9 18 6-6-6-6"/>`,
+  skipBack: `<path d="M19 20 9 12l10-8z"/><path d="M5 5v14"/>`,
+  skipForward: `<path d="M5 4v16l10-8z"/><path d="M19 5v14"/>`,
+  star: `<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9L6.6 19.8l1-6.1L3.2 9.4l6.1-.9z"/>`,
+  medal: `<circle cx="12" cy="9" r="5"/><path d="m8.5 13.5-2 7 5.5-3 5.5 3-2-7"/>`,
+  grid: `<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>`,
 } as const;
 
 export type IconName = keyof typeof ICONS;

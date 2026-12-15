@@ -1,0 +1,11 @@
+Firi chess pieces
+=================
+
+Author: James Faure
+Source: https://github.com/lichess-org/lila/tree/master/public/piece/Firi
+Original project: https://github.com/jfaure/Firi-pieceset
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License text: https://creativecommons.org/licenses/by/4.0/legalcode
+
+The 12 SVG files in src/assets/pieces/firi/ are used unmodified.
+Attribution is provided in the application help, LICENSES.md and this file.

@@ -1,10 +1,15 @@
 import type { Color, PieceSymbol, Square } from 'chess.js';
+import type { IconName } from '../ui/icons';
 
 export type { Color, PieceSymbol, Square };
 
 export type PromotionPiece = 'q' | 'r' | 'b' | 'n';
 export type ThemeId = 'light' | 'dark' | 'classic' | 'magic';
-export type PieceSetId = 'modern' | 'classic' | 'magic';
+export type PieceSetId = 'modern' | 'classic' | 'magic' | 'celtic' | 'firi' | 'rhosgfx';
+export type PieceSetChoice = 'auto' | PieceSetId;
+export type BoardStyleId = 'auto' | 'emerald' | 'wood' | 'ocean' | 'royal' | 'marble';
+export type AvatarId = 'person' | 'knight' | 'queen' | 'king' | 'wizard' | 'crown' | 'sparkles';
+export type VictoryEffectId = 'confetti' | 'fireworks' | 'sparkles' | 'none';
 export type BotLevelId = 'novice' | 'amateur' | 'master' | 'expert';
 export type GameMode = 'bot' | 'online';
 
@@ -49,6 +54,106 @@ export const THEMES: ThemeInfo[] = [
 
 export function getTheme(id: ThemeId): ThemeInfo {
   return THEMES.find((theme) => theme.id === id) ?? THEMES[0];
+}
+
+export interface PieceSetInfo {
+  id: PieceSetId;
+  label: string;
+  license: string;
+}
+
+export const PIECE_SETS: PieceSetInfo[] = [
+  { id: 'modern', label: 'Модерн', license: 'Kiwen-Suwi · CC BY 4.0' },
+  { id: 'classic', label: 'Классика', license: 'Chessnut · Apache 2.0' },
+  { id: 'magic', label: 'Фэнтези', license: 'Fantasy · MIT' },
+  { id: 'celtic', label: 'Кельтские', license: 'Celtic · MIT' },
+  { id: 'firi', label: 'Золотые', license: 'Firi · CC BY 4.0' },
+  { id: 'rhosgfx', label: 'Тёплое дерево', license: 'RhosGFX · CC0' },
+];
+
+export function getPieceSet(id: PieceSetId): PieceSetInfo {
+  return PIECE_SETS.find((item) => item.id === id) ?? PIECE_SETS[0];
+}
+
+export interface BoardStyleInfo {
+  id: BoardStyleId;
+  label: string;
+  description: string;
+  preview: [string, string, string, string] | null;
+}
+
+export const BOARD_STYLES: BoardStyleInfo[] = [
+  {
+    id: 'auto',
+    label: 'Как в теме',
+    description: 'Доска меняется вместе с оформлением',
+    preview: null,
+  },
+  {
+    id: 'emerald',
+    label: 'Изумруд',
+    description: 'Зелёное сукно и тёмный орех',
+    preview: ['#f3ecd9', '#5f9a7a', '#2f4a3a', '#e6b85c'],
+  },
+  {
+    id: 'wood',
+    label: 'Орех',
+    description: 'Тёплое дерево турнирной доски',
+    preview: ['#f0d9b5', '#b58863', '#5a3a22', '#e6b85c'],
+  },
+  {
+    id: 'ocean',
+    label: 'Океан',
+    description: 'Прохладные синие клетки',
+    preview: ['#dce9f2', '#4c7fa1', '#1f3b52', '#9adcf5'],
+  },
+  {
+    id: 'royal',
+    label: 'Королевский',
+    description: 'Пурпур и золото',
+    preview: ['#e6d6b5', '#523271', '#2a1b31', '#f0c36a'],
+  },
+  {
+    id: 'marble',
+    label: 'Мрамор',
+    description: 'Светлый камень и графит',
+    preview: ['#eeebe6', '#7e7987', '#26242b', '#c6b0ff'],
+  },
+];
+
+export interface AvatarInfo {
+  id: AvatarId;
+  label: string;
+  icon?: IconName;
+  piece?: 'n' | 'q' | 'k';
+}
+
+export const AVATARS: AvatarInfo[] = [
+  { id: 'person', label: 'Странник', icon: 'user' },
+  { id: 'knight', label: 'Рыцарь', piece: 'n' },
+  { id: 'queen', label: 'Королева', piece: 'q' },
+  { id: 'king', label: 'Король', piece: 'k' },
+  { id: 'wizard', label: 'Волшебник', icon: 'hat' },
+  { id: 'crown', label: 'Монарх', icon: 'crown' },
+  { id: 'sparkles', label: 'Звезда', icon: 'sparkles' },
+];
+
+export interface VictoryEffectInfo {
+  id: VictoryEffectId;
+  label: string;
+  description: string;
+  icon: IconName;
+}
+
+export const VICTORY_EFFECTS: VictoryEffectInfo[] = [
+  { id: 'confetti', label: 'Конфетти', description: 'Разноцветные ленточки', icon: 'sparkles' },
+  { id: 'fireworks', label: 'Фейерверк', description: 'Залпы искр над экраном', icon: 'firework' },
+  { id: 'sparkles', label: 'Золотые искры', description: 'Мягкое волшебное сияние', icon: 'stars' },
+  { id: 'none', label: 'Без эффекта', description: 'Только звук и окно результата', icon: 'close' },
+];
+
+export function effectivePieceSet(theme: ThemeInfo, choice: PieceSetChoice): PieceSetId {
+  return choice === 'auto' ? theme.pieceSet : choice;
 }
 
 export interface BotLevelInfo {
@@ -157,4 +262,9 @@ export const DEFAULT_SETTINGS = {
   botLevel: 'amateur' as BotLevelId,
   timeControl: DEFAULT_TIME_CONTROL,
   playerColor: 'w' as 'w' | 'b' | 'random',
+  pieceSet: 'auto' as PieceSetChoice,
+  boardStyle: 'auto' as BoardStyleId,
+  avatar: 'person' as AvatarId,
+  victoryEffect: 'confetti' as VictoryEffectId,
+  cloudCode: '',
 };

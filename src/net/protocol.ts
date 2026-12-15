@@ -1,4 +1,11 @@
-import { timeControlExists, type Color, type PromotionPiece, type Square } from '../core/types';
+import {
+  AVATARS,
+  timeControlExists,
+  type AvatarId,
+  type Color,
+  type PromotionPiece,
+  type Square,
+} from '../core/types';
 
 export type NetMessage =
   | { t: 'init'; hostColor: Color; timeControl: string; round: number }
@@ -10,7 +17,8 @@ export type NetMessage =
   | { t: 'rematch-offer' }
   | { t: 'rematch-accept' }
   | { t: 'rematch-decline' }
-  | { t: 'timeout'; color: Color };
+  | { t: 'timeout'; color: Color }
+  | { t: 'profile'; avatar: AvatarId };
 
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 6;
@@ -89,6 +97,14 @@ export function parseNetMessage(raw: unknown): NetMessage | null {
     case 'timeout':
       if (!isColor(message.color)) return null;
       return { t: 'timeout', color: message.color };
+    case 'profile':
+      if (
+        typeof message.avatar !== 'string' ||
+        !AVATARS.some((avatar) => avatar.id === message.avatar)
+      ) {
+        return null;
+      }
+      return { t: 'profile', avatar: message.avatar as AvatarId };
     case 'resign':
     case 'draw-offer':
     case 'draw-accept':

@@ -1,29 +1,57 @@
 import { Chess, type Move } from 'chess.js';
 import { SoundManager } from './audio/sound';
 import { GameClock } from './core/clock';
-import { loadSettings, resolvePlayerColor, saveSettings, type Settings } from './core/storage';
 import {
+  loadSettings,
+  normalizeSettings,
+  resolvePlayerColor,
+  saveSettings,
+  type Settings,
+} from './core/storage';
+import {
+  AVATARS,
+  BOARD_STYLES,
   BOT_LEVELS,
   COLOR_NAMES,
   DEFAULT_TIME_CONTROL,
   HINT_OPTIONS,
+  PIECE_SETS,
   PIECE_VALUES,
   PIECE_NAMES,
   THEMES,
   TIME_CONTROLS,
+  VICTORY_EFFECTS,
+  effectivePieceSet as resolveEffectivePieceSet,
   getBotLevel,
   getTheme,
   getTimeControl,
   timeControlExists,
+  type AvatarId,
+  type BoardStyleId,
   type BotLevelId,
   type Color,
   type GameMode,
+  type PieceSetChoice,
+  type PieceSetId,
   type PieceSymbol,
   type PromotionPiece,
   type Square,
   type ThemeId,
   type ThemeInfo,
+  type VictoryEffectId,
 } from './core/types';
+import {
+  createEmptyProgress,
+  createRecordId,
+  loadProgress,
+  normalizeProgress,
+  recordGameInProgress,
+  saveProgress,
+  type AchievementDef,
+  type GameOutcome as ProgressOutcome,
+  type GameRecord,
+  type ProgressData,
+} from './core/progress';
 import {
   delay,
   escapeHtml,
@@ -39,9 +67,22 @@ import type { PeerLeftReason } from './net/session';
 import { OnlineSession } from './net/session';
 import type { NetMessage } from './net/protocol';
 import { normalizeRoomCode } from './net/protocol';
+import { cloudLoad, cloudSave, formatCloudCode, generateCloudCode, normalizeCloudCode } from './net/cloud';
 import { CaptureFx } from './ui/fx';
+import { avatarPreviewHtml, customizerBodyHtml, updateCustomizerSelections } from './ui/customizer';
 import { icon, type IconName } from './ui/icons';
 import { pieceUrl, preloadPieceSet } from './ui/pieces';
+import {
+  cloudPanelHtml,
+  formatDateTime,
+  formatDuration,
+  outcomeLabel,
+  panelHtmlForTab,
+  progressBodyHtml,
+  savedGameById,
+  type CloudUiState,
+  type ProgressTab,
+} from './ui/progress-ui';
 import { helpBodyHtml, shellTemplate } from './ui/templates';
 
 type MoveSource = 'local' | 'bot' | 'remote';
@@ -146,6 +187,13 @@ export class ChessApp {
   private opEpoch = 0;
   private reducedMotion = false;
   private themeSwitchTimer: number | null = null;
+  private progress: ProgressData = createEmptyProgress();
+  private gameFlags = { castled: false, promoted: false, lostPiece: false };
+  private gameStartedAt = Date.now();
+  private activeTimeControlId = DEFAULT_TIME_CONTROL;
+  private lastUnlockedAchievements: AchievementDef[] = [];
+  private cloudPushTimer: number | null = null;
+  private cloudQueue: Promise<void> = Promise.resolve();
 
   // Сетевая игра
   private session: OnlineSession | null = null;
@@ -153,6 +201,7 @@ export class ChessApp {
   private onlineLost = false;
   private onlineRoom = '';
   private onlineHostColor: Color = 'w';
+  private remoteAvatar: AvatarId | null = null;
   private onlineTimeControl = DEFAULT_TIME_CONTROL;
   private onlineRound = -1;
   private hostConfig: { hostColor: Color; timeControl: string } | null = null;
@@ -216,6 +265,7 @@ export class ChessApp {
   constructor(root: HTMLElement) {
     this.root = root;
     this.settings = loadSettings();
+    this.progress = loadProgress();
     this.theme = getTheme(this.settings.theme);
     this.sound.setEnabled(this.settings.sound);
     this.sound.setTheme(this.settings.theme);
@@ -224,12 +274,13 @@ export class ChessApp {
 
     document.documentElement.dataset.theme = this.theme.id;
     this.updateMetaThemeColor();
-    preloadPieceSet(this.theme.pieceSet);
+    preloadPieceSet(this.effectivePieceSet());
 
     this.root.innerHTML = shellTemplate();
     this.cacheElements();
     this.fx = new CaptureFx(this.fxCanvasEl);
     this.bindEvents();
+    this.applyBoardStyle();
 
     this.setupPwa();
     this.startBotGame(false);
@@ -425,6 +476,12 @@ export class ChessApp {
       case 'install':
         void this.installPwa();
         break;
+      case 'customize':
+        void this.openCustomizer();
+        break;
+      case 'progress':
+        void this.openProgressModal('stats');
+        break;
       case 'hint':
         void this.requestHint();
         break;
@@ -559,7 +616,7 @@ export class ChessApp {
     html.dataset.theme = this.theme.id;
     this.updateMetaThemeColor();
     this.sound.setTheme(this.theme.id);
-    preloadPieceSet(this.theme.pieceSet);
+    preloadPieceSet(this.effectivePieceSet());
     this.updateThemeButtons();
     this.refreshPieceImages();
     if (!initial) saveSettings(this.settings);
@@ -591,14 +648,105 @@ export class ChessApp {
   }
 
   private refreshPieceImages(): void {
+    const set = this.effectivePieceSet();
     for (const element of this.pieceEls.values()) {
       const image = element.querySelector<HTMLImageElement>('img');
       const color = element.dataset.color as Color | undefined;
       const type = element.dataset.type as PieceSymbol | undefined;
       if (image && color && type) {
-        image.src = pieceUrl(this.theme.pieceSet, color, type);
+        image.src = pieceUrl(set, color, type);
       }
     }
+  }
+
+  private effectivePieceSet(): PieceSetId {
+    return resolveEffectivePieceSet(this.theme, this.settings.pieceSet);
+  }
+
+  private applyBoardStyle(): void {
+    const style = this.settings.boardStyle;
+    if (style === 'auto') {
+      delete this.boardFrameEl.dataset.boardStyle;
+    } else {
+      this.boardFrameEl.dataset.boardStyle = style;
+    }
+  }
+
+  private applyPieceSetChoice(choice: PieceSetChoice): void {
+    this.settings.pieceSet = choice;
+    saveSettings(this.settings);
+    preloadPieceSet(this.effectivePieceSet());
+    this.refreshPieceImages();
+    this.renderPlayerBars();
+    this.sound.play('click');
+  }
+
+  private applyBoardStyleChoice(style: BoardStyleId): void {
+    this.settings.boardStyle = style;
+    saveSettings(this.settings);
+    this.applyBoardStyle();
+    this.sound.play('click');
+  }
+
+  private applyAvatarChoice(avatarId: AvatarId): void {
+    this.settings.avatar = avatarId;
+    saveSettings(this.settings);
+    this.renderPlayerBars();
+    if (this.mode === 'online') {
+      this.session?.send({ t: 'profile', avatar: avatarId });
+    }
+    this.sound.play('click');
+  }
+
+  private applyVictoryEffectChoice(effectId: VictoryEffectId): void {
+    this.settings.victoryEffect = effectId;
+    saveSettings(this.settings);
+    this.sound.play('click');
+  }
+
+  private async openCustomizer(): Promise<void> {
+    if (this.activeModal) return;
+    const bodyHtml = customizerBodyHtml(this.settings, this.theme);
+    await this.showModal({
+      eyebrow: 'Оформление',
+      title: 'Кастомизация',
+      subtitle: 'Набор фигур, доска, аватар и эффект победы. Изменения сохраняются автоматически.',
+      bodyHtml,
+      className: 'customizer-modal',
+      closable: true,
+      actions: [
+        {
+          value: 'close',
+          label: 'Готово',
+          className: 'btn btn-primary',
+          icon: 'check',
+          autofocus: true,
+        },
+      ],
+      onBodyClick: (event) => this.handleCustomizerBodyClick(event),
+    });
+  }
+
+  private handleCustomizerBodyClick(event: MouseEvent): void {
+    const target = event.target as Element | null;
+    if (!target || typeof target.closest !== 'function') return;
+    const tile = target.closest<HTMLElement>('[data-custom]');
+    if (!tile) return;
+    const key = tile.dataset.custom;
+    const value = tile.dataset.value;
+    if (!value) return;
+    if (key === 'pieceSet' && (value === 'auto' || PIECE_SETS.some((set) => set.id === value))) {
+      this.applyPieceSetChoice(value as PieceSetChoice);
+    } else if (key === 'boardStyle' && BOARD_STYLES.some((board) => board.id === value)) {
+      this.applyBoardStyleChoice(value as BoardStyleId);
+    } else if (key === 'avatar' && AVATARS.some((avatar) => avatar.id === value)) {
+      this.applyAvatarChoice(value as AvatarId);
+    } else if (key === 'victoryEffect' && VICTORY_EFFECTS.some((effect) => effect.id === value)) {
+      this.applyVictoryEffectChoice(value as VictoryEffectId);
+    } else {
+      return;
+    }
+    updateCustomizerSelections(this.modalRootEl, this.settings, this.effectivePieceSet());
   }
 
   private updateSoundButton(): void {
@@ -648,6 +796,7 @@ export class ChessApp {
     this.resetOps();
     this.engine.reset();
     this.fx.clear();
+    this.clearVictoryEffects();
     this.closeActiveModalInternal(null);
     this.hideOnlineBanner();
     this.selected = null;
@@ -661,6 +810,10 @@ export class ChessApp {
     this.rematchPending = false;
     this.overlayPausedClock = false;
     this.modalPauseActive = false;
+    this.activeTimeControlId = timeControlId;
+    this.gameFlags = { castled: false, promoted: false, lostPiece: false };
+    this.gameStartedAt = Date.now();
+    this.lastUnlockedAchievements = [];
     this.game = new Chess();
     const timeControl = getTimeControl(timeControlId);
     this.clock.configure(timeControl.minutes * 60_000, timeControl.increment * 1_000, 'w');
@@ -748,7 +901,7 @@ export class ChessApp {
     const inner = document.createElement('div');
     inner.className = 'piece-inner';
     const image = document.createElement('img');
-    image.src = pieceUrl(this.theme.pieceSet, color, type);
+    image.src = pieceUrl(this.effectivePieceSet(), color, type);
     image.alt = '';
     image.draggable = false;
     inner.appendChild(image);
@@ -833,21 +986,17 @@ export class ChessApp {
     const colorWord = color === 'w' ? 'Белые' : 'Чёрные';
     let name: string;
     let meta: string;
-    let avatar: IconName;
     if (this.mode === 'bot') {
       if (isBot) {
         name = 'Бот';
         meta = `${getBotLevel(this.settings.botLevel).label} · ${COLOR_NAMES[color]}`;
-        avatar = 'bot';
       } else {
         name = 'Вы';
         meta = colorWord;
-        avatar = 'user';
       }
     } else {
       name = isLocal ? 'Вы' : 'Соперник';
       meta = colorWord;
-      avatar = 'user';
     }
 
     const captured = this.capturedBy(color);
@@ -856,7 +1005,7 @@ export class ChessApp {
     const capturedImages = captured.types
       .map(
         (type) =>
-          `<img src="${pieceUrl(this.theme.pieceSet, opposite(color), type)}" alt="" draggable="false">`,
+      `<img src="${pieceUrl(this.effectivePieceSet(), opposite(color), type)}" alt="" draggable="false">`,
       )
       .join('');
     const material =
@@ -870,7 +1019,7 @@ export class ChessApp {
     const clockText = this.clock.enabled ? formatClock(this.clock.remaining[color]) : '∞';
     return `
       <div class="player-main">
-        <span class="avatar avatar-${color}${isBot ? ' avatar-bot' : ''}">${icon(avatar, 18)}</span>
+        ${this.playerAvatarHtml(color, isLocal, isBot)}
         <span class="player-text">
           <span class="player-name">${escapeHtml(name)}</span>
           <span class="player-meta">${escapeHtml(meta)}</span>
@@ -879,6 +1028,29 @@ export class ChessApp {
       ${capturedHtml}
       <div class="clock" aria-label="Часы игрока">${clockText}</div>
     `;
+  }
+
+  private playerAvatarHtml(color: Color, isLocal: boolean, isBot: boolean): string {
+    if (isBot) {
+      return `<span class="avatar avatar-${color} avatar-bot">${icon('bot', 18)}</span>`;
+    }
+    if (!isLocal) {
+      if (this.remoteAvatar) {
+        return this.avatarSpanHtml(color, this.remoteAvatar);
+      }
+      return `<span class="avatar avatar-${color}">${icon('user', 18)}</span>`;
+    }
+    return this.avatarSpanHtml(color, this.settings.avatar);
+  }
+
+  private avatarSpanHtml(color: Color, avatarId: AvatarId): string {
+    const avatar = AVATARS.find((item) => item.id === avatarId) ?? AVATARS[0];
+    const pieceClass = avatar.piece ? ' avatar-piece' : '';
+    return `<span class="avatar avatar-${color}${pieceClass}">${avatarPreviewHtml(
+      avatar.id,
+      color,
+      this.effectivePieceSet(),
+    )}</span>`;
   }
 
   private updateClocks(): void {
@@ -1474,6 +1646,7 @@ export class ChessApp {
     this.legalMoves = [];
     this.hintMove = null;
     this.lastMove = move;
+    this.updateGameFlags(move);
 
     if (source === 'local' && this.mode === 'online') {
       this.session?.send({
@@ -1597,7 +1770,7 @@ export class ChessApp {
 
     if (move.promotion) {
       const image = attacker.querySelector<HTMLImageElement>('img');
-      if (image) image.src = pieceUrl(this.theme.pieceSet, move.color, move.promotion);
+      if (image) image.src = pieceUrl(this.effectivePieceSet(), move.color, move.promotion);
       attacker.dataset.type = move.promotion;
       attacker.classList.remove('is-promoting');
       void attacker.offsetWidth;
@@ -1715,6 +1888,7 @@ export class ChessApp {
     if (!history.some((move) => move.color === this.playerColor)) return;
     const removeCount = Math.min(2, history.length);
     for (let i = 0; i < removeCount; i++) this.game.undo();
+    this.recomputeGameFlags();
     this.selected = null;
     this.legalMoves = [];
     this.hintMove = null;
@@ -1744,6 +1918,53 @@ export class ChessApp {
     this.sound.play('click');
   }
 
+  private updateGameFlags(move: Move): void {
+    const local = this.getLocalColor();
+    if (move.color === local) {
+      if (move.flags.includes('k') || move.flags.includes('q')) this.gameFlags.castled = true;
+      if (move.promotion) this.gameFlags.promoted = true;
+    } else if (move.captured) {
+      this.gameFlags.lostPiece = true;
+    }
+  }
+
+  private recomputeGameFlags(): void {
+    this.gameFlags = { castled: false, promoted: false, lostPiece: false };
+    for (const move of this.game.history({ verbose: true }) as Move[]) {
+      this.updateGameFlags(move);
+    }
+  }
+
+  private recordFinishedGame(result: GameResult): void {
+    const history = this.game.history({ verbose: true }) as Move[];
+    const local = this.getLocalColor();
+    const record: GameRecord = {
+      id: createRecordId(),
+      date: new Date().toISOString(),
+      mode: this.mode,
+      outcome: this.outcomeForResult(result) as ProgressOutcome,
+      reason: result.reason,
+      detail: result.detail,
+      playerColor: local,
+      opponentLabel:
+        this.mode === 'bot' ? `Бот · ${getBotLevel(this.settings.botLevel).label}` : 'Соперник',
+      botLevel: this.mode === 'bot' ? this.settings.botLevel : undefined,
+      room: this.mode === 'online' ? this.onlineRoom : undefined,
+      timeControl: getTimeControl(this.activeTimeControlId).label,
+      moves: this.game.history(),
+      pgn: this.pgnText(),
+      playerMoves: history.filter((move) => move.color === local).length,
+      totalMoves: history.length,
+      durationSeconds: Math.max(0, Math.round((Date.now() - this.gameStartedAt) / 1000)),
+      castled: this.gameFlags.castled,
+      promoted: this.gameFlags.promoted,
+      lostPiece: this.gameFlags.lostPiece,
+    };
+    this.lastUnlockedAchievements = recordGameInProgress(this.progress, record);
+    saveProgress(this.progress);
+    this.scheduleCloudPush();
+  }
+
   private outcomeForResult(result: GameResult): GameOutcome {
     if (result.winner === null) return 'draw';
     return result.winner === this.getLocalColor() ? 'win' : 'lose';
@@ -1770,9 +1991,10 @@ export class ChessApp {
     this.updateStatus();
     this.renderActions();
     this.updateClocks();
+    this.recordFinishedGame(result);
     const outcome = this.outcomeForResult(result);
     this.sound.play(outcome === 'win' ? 'win' : outcome === 'lose' ? 'lose' : 'draw');
-    if (outcome === 'win') this.launchConfetti();
+    if (outcome === 'win') this.launchVictoryEffect();
     void this.openResultModal();
   }
 
@@ -1786,12 +2008,25 @@ export class ChessApp {
     const modeLine = botMode
       ? `Бот · ${getBotLevel(this.settings.botLevel).label}`
       : `Комната ${this.onlineRoom || '—'}`;
+    const achievementsHtml =
+      this.lastUnlockedAchievements.length > 0
+        ? `<div class="result-achievements">
+            <span class="result-ach-title">${icon('trophy', 15)} Новые достижения</span>
+            <div class="result-ach-list">${this.lastUnlockedAchievements
+              .map(
+                (achievement) =>
+                  `<span class="result-ach-chip">${icon(achievement.icon, 14)} ${escapeHtml(achievement.title)}</span>`,
+              )
+              .join('')}</div>
+          </div>`
+        : '';
     const bodyHtml = `
       <div class="result-stats">
         <div class="result-stat"><span>Ходов</span><strong>${moves}</strong></div>
         <div class="result-stat"><span>Ваш цвет</span><strong>${colorWord}</strong></div>
         <div class="result-stat"><span>${botMode ? 'Соперник' : 'Партия'}</span><strong>${escapeHtml(modeLine)}</strong></div>
       </div>
+      ${achievementsHtml}
     `;
     const actions: ModalAction[] = botMode
       ? [
@@ -1834,9 +2069,23 @@ export class ChessApp {
     }
   }
 
-  private launchConfetti(): void {
+  private clearVictoryEffects(): void {
+    document
+      .querySelectorAll('.confetti-piece, .firework, .victory-sparkle')
+      .forEach((element) => element.remove());
+  }
+
+  private launchVictoryEffect(): void {
     if (this.reducedMotion) return;
+    const effect = this.settings.victoryEffect;
+    if (effect === 'none') return;
     const colors = CONFETTI_COLORS[this.settings.theme];
+    if (effect === 'confetti') this.launchConfetti(colors);
+    else if (effect === 'fireworks') this.launchFireworks(colors);
+    else if (effect === 'sparkles') this.launchSparkles(colors);
+  }
+
+  private launchConfetti(colors: string[]): void {
     for (let i = 0; i < 46; i++) {
       const piece = document.createElement('i');
       piece.className = 'confetti-piece';
@@ -1850,6 +2099,53 @@ export class ChessApp {
       piece.style.setProperty('--rot', `${Math.random() * 900 - 450}deg`);
       document.body.appendChild(piece);
       window.setTimeout(() => piece.remove(), 3800);
+    }
+  }
+
+  private launchFireworks(colors: string[]): void {
+    const bursts = 5;
+    for (let b = 0; b < bursts; b++) {
+      const container = document.createElement('div');
+      container.className = 'firework';
+      const size = 170 + Math.random() * 100;
+      container.style.left = `${Math.round(14 + Math.random() * 72)}vw`;
+      container.style.top = `${Math.round(14 + Math.random() * 44)}vh`;
+      container.style.setProperty('--fw-size', `${Math.round(size)}px`);
+      container.style.setProperty('--delay', `${(b * 0.16).toFixed(2)}s`);
+      const colorA = colors[(b + 1) % colors.length];
+      const colorB = colors[(b + 2) % colors.length];
+      container.style.setProperty('--fw-a', colorA);
+      container.style.setProperty('--fw-b', colorB);
+      const rays = 14;
+      for (let i = 0; i < rays; i++) {
+        const ray = document.createElement('i');
+        ray.style.setProperty('--angle', `${Math.round((360 / rays) * i + (Math.random() * 14 - 7))}deg`);
+        ray.style.setProperty('--dist', `${Math.round(size * (0.32 + Math.random() * 0.12))}px`);
+        ray.style.setProperty('--len', `${Math.round(8 + Math.random() * 8)}px`);
+        ray.style.setProperty('--ray-color', i % 2 === 0 ? colorA : colorB);
+        container.appendChild(ray);
+      }
+      document.body.appendChild(container);
+      window.setTimeout(() => container.remove(), 2800);
+    }
+  }
+
+  private launchSparkles(colors: string[]): void {
+    const glyphs = ['✦', '✧', '⟡', '✶', '✴', '⋆'];
+    for (let i = 0; i < 32; i++) {
+      const sparkle = document.createElement('span');
+      sparkle.className = 'victory-sparkle';
+      sparkle.textContent = glyphs[Math.floor(Math.random() * glyphs.length)];
+      sparkle.style.left = `${Math.round(12 + Math.random() * 76)}vw`;
+      sparkle.style.top = `${Math.round(16 + Math.random() * 58)}vh`;
+      sparkle.style.color = colors[Math.floor(Math.random() * colors.length)];
+      sparkle.style.fontSize = `${Math.round(14 + Math.random() * 20)}px`;
+      sparkle.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 150)}px`);
+      sparkle.style.setProperty('--dy', `${Math.round(-40 - Math.random() * 120)}px`);
+      sparkle.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 180)}deg`);
+      sparkle.style.setProperty('--delay', `${(Math.random() * 0.7).toFixed(2)}s`);
+      document.body.appendChild(sparkle);
+      window.setTimeout(() => sparkle.remove(), 3200);
     }
   }
 
@@ -1897,6 +2193,737 @@ export class ChessApp {
       this.session.send({ t: 'resign' });
     }
     this.finishGame({ winner: opposite(local), reason: 'resign', detail: 'Вы сдались' });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Прогресс, достижения, облако и архив партий
+  // ---------------------------------------------------------------------------
+
+  private scheduleCloudPush(delayMs = 1000): void {
+    const code = normalizeCloudCode(this.settings.cloudCode);
+    if (!code) return;
+    if (this.cloudPushTimer !== null) window.clearTimeout(this.cloudPushTimer);
+    this.cloudPushTimer = window.setTimeout(() => {
+      this.cloudPushTimer = null;
+      void this.queueCloudUpload();
+    }, delayMs);
+  }
+
+  private cancelCloudPush(): void {
+    if (this.cloudPushTimer !== null) {
+      window.clearTimeout(this.cloudPushTimer);
+      this.cloudPushTimer = null;
+    }
+  }
+
+  private queueCloudUpload(): Promise<boolean> {
+    const run = this.cloudQueue.then(async () => {
+      const code = normalizeCloudCode(this.settings.cloudCode);
+      if (!code) throw new Error('cloud-disconnected');
+      await cloudSave(code, this.progress);
+    });
+    this.cloudQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run.then(
+      () => true,
+      () => false,
+    );
+  }
+
+  private hasLocalProgress(): boolean {
+    return (
+      this.progress.stats.games > 0 ||
+      this.progress.games.length > 0 ||
+      Object.keys(this.progress.achievements).length > 0
+    );
+  }
+
+  private cloudNotice(
+    message: string,
+    messageKind: CloudUiState['messageKind'] = 'info',
+  ): CloudUiState {
+    return { busy: false, message, messageKind };
+  }
+
+  private cloudErrorMessage(error: unknown): string {
+    if (error instanceof Error && error.message === 'cloud-corrupt') {
+      return 'Облачное сохранение повреждено или несовместимо.';
+    }
+    return 'Не удалось связаться с облаком. Проверьте интернет и попробуйте ещё раз.';
+  }
+
+  private cloudConfirmText(remote: ProgressData): string {
+    const unlocked = Object.keys(remote.achievements).length;
+    const games = remote.stats.games;
+    return `В облаке: ${games} ${plural(games, ['партия', 'партии', 'партий'])} и ${unlocked} ${plural(
+      unlocked,
+      ['достижение', 'достижения', 'достижений'],
+    )}. Текущие статистика, достижения и архив партий на этом устройстве будут заменены.`;
+  }
+
+  private async cloudPullFlow(): Promise<void> {
+    const code = normalizeCloudCode(this.settings.cloudCode);
+    if (!code) {
+      await this.openProgressModal('cloud', this.cloudNotice('Облако не подключено.', 'error'));
+      return;
+    }
+    this.toast('Загружаем сохранение из облака…', 'info');
+    let remote: ProgressData | null;
+    try {
+      remote = await cloudLoad(code);
+    } catch (error) {
+      await this.openProgressModal('cloud', this.cloudNotice(this.cloudErrorMessage(error), 'error'));
+      return;
+    }
+    if (!remote) {
+      await this.openProgressModal(
+        'cloud',
+        this.cloudNotice(
+          'В облаке пока нет сохранения для этого кода. Нажмите «Синхронизировать», чтобы создать его.',
+          'info',
+        ),
+      );
+      return;
+    }
+    if (this.hasLocalProgress()) {
+      const confirmed = await this.askConfirm({
+        title: 'Загрузить сохранение из облака?',
+        text: this.cloudConfirmText(remote),
+        confirmLabel: 'Загрузить',
+        cancelLabel: 'Отмена',
+        danger: true,
+        icon: 'cloud',
+      });
+      if (!confirmed) {
+        await this.openProgressModal(
+          'cloud',
+          this.cloudNotice('Загрузка отменена. Данные на устройстве не изменены.', 'info'),
+        );
+        return;
+      }
+    }
+    this.cancelCloudPush();
+    this.progress = remote;
+    saveProgress(this.progress);
+    this.lastUnlockedAchievements = [];
+    await this.openProgressModal(
+      'cloud',
+      this.cloudNotice('Данные загружены из облака.', 'success'),
+    );
+  }
+
+  private async cloudConnectFlow(rawCode: string): Promise<void> {
+    const code = normalizeCloudCode(rawCode);
+    if (!code) {
+      await this.openProgressModal(
+        'cloud',
+        this.cloudNotice(
+          'Неверный код синхронизации. Нужно 20 символов: буквы и цифры без I, O, 0 и 1.',
+          'error',
+        ),
+      );
+      return;
+    }
+    this.toast('Подключаемся к облаку…', 'info');
+    let remote: ProgressData | null;
+    try {
+      remote = await cloudLoad(code);
+    } catch (error) {
+      await this.openProgressModal('cloud', this.cloudNotice(this.cloudErrorMessage(error), 'error'));
+      return;
+    }
+    if (!remote) {
+      await this.openProgressModal(
+        'cloud',
+        this.cloudNotice(
+          'Сохранение с таким кодом не найдено. Проверьте код и попробуйте снова.',
+          'error',
+        ),
+      );
+      return;
+    }
+    if (this.hasLocalProgress()) {
+      const confirmed = await this.askConfirm({
+        title: 'Подключиться к этому облаку?',
+        text: this.cloudConfirmText(remote),
+        confirmLabel: 'Подключиться',
+        cancelLabel: 'Отмена',
+        danger: true,
+        icon: 'cloud',
+      });
+      if (!confirmed) {
+        await this.openProgressModal(
+          'cloud',
+          this.cloudNotice('Подключение отменено. Локальные данные не изменены.', 'info'),
+        );
+        return;
+      }
+    }
+    this.cancelCloudPush();
+    this.settings.cloudCode = code;
+    saveSettings(this.settings);
+    this.progress = remote;
+    saveProgress(this.progress);
+    this.lastUnlockedAchievements = [];
+    await this.openProgressModal(
+      'cloud',
+      this.cloudNotice('Облако подключено. Данные загружены на устройство.', 'success'),
+    );
+  }
+
+  private async runCloudPanelAction(
+    action: 'cloud-create' | 'cloud-sync' | 'cloud-disconnect',
+    cloud: CloudUiState,
+    refresh: () => void,
+  ): Promise<void> {
+    if (action === 'cloud-disconnect') {
+      this.cancelCloudPush();
+      this.settings.cloudCode = '';
+      saveSettings(this.settings);
+      cloud.busy = false;
+      cloud.message = 'Облако отключено. Локальные данные остались на устройстве.';
+      cloud.messageKind = 'info';
+      refresh();
+      return;
+    }
+    if (cloud.busy) return;
+    if (action === 'cloud-create') {
+      const code = normalizeCloudCode(generateCloudCode());
+      if (!code) {
+        cloud.message = 'Не удалось создать код синхронизации. Попробуйте ещё раз.';
+        cloud.messageKind = 'error';
+        refresh();
+        return;
+      }
+      this.cancelCloudPush();
+      this.settings.cloudCode = code;
+      saveSettings(this.settings);
+      cloud.busy = true;
+      cloud.message = 'Создаём облачный код и сохраняем снимок…';
+      cloud.messageKind = 'info';
+      refresh();
+      try {
+        await cloudSave(code, this.progress);
+        cloud.message = 'Облачный код создан. Прогресс, достижения и партии сохранены.';
+        cloud.messageKind = 'success';
+      } catch {
+        cloud.message =
+          'Код создан, но сохранить снимок не удалось. Проверьте интернет и нажмите «Синхронизировать».';
+        cloud.messageKind = 'error';
+      }
+      cloud.busy = false;
+      refresh();
+      return;
+    }
+    const code = normalizeCloudCode(this.settings.cloudCode);
+    if (!code) {
+      cloud.message = 'Облако не подключено.';
+      cloud.messageKind = 'error';
+      refresh();
+      return;
+    }
+    cloud.busy = true;
+    cloud.message = 'Синхронизируем снимок с облаком…';
+    cloud.messageKind = 'info';
+    refresh();
+    try {
+      await cloudSave(code, this.progress);
+      cloud.message = 'Прогресс, достижения и партии синхронизированы с облаком.';
+      cloud.messageKind = 'success';
+    } catch (error) {
+      cloud.message = this.cloudErrorMessage(error);
+      cloud.messageKind = 'error';
+    }
+    cloud.busy = false;
+    refresh();
+  }
+
+  private async progressResetFlow(): Promise<void> {
+    const cloudConnected = Boolean(normalizeCloudCode(this.settings.cloudCode));
+    const confirmed = await this.askConfirm({
+      title: 'Сбросить весь прогресс?',
+      text: `Статистика, достижения и архив партий на этом устройстве будут удалены без возможности восстановления.${
+        cloudConnected ? ' Облачный снимок тоже будет перезаписан.' : ''
+      }`,
+      confirmLabel: 'Сбросить',
+      cancelLabel: 'Отмена',
+      danger: true,
+      icon: 'trash',
+    });
+    if (!confirmed) {
+      await this.openProgressModal('cloud', this.cloudNotice('Сброс отменён.', 'info'));
+      return;
+    }
+    this.cancelCloudPush();
+    this.progress = createEmptyProgress();
+    saveProgress(this.progress);
+    this.lastUnlockedAchievements = [];
+    this.scheduleCloudPush(200);
+    this.toast('Прогресс сброшен', 'info');
+    await this.openProgressModal('stats');
+  }
+
+  private async handleProgressClosedAction(action: string, payload: string): Promise<void> {
+    switch (action) {
+      case 'game-delete': {
+        const record = savedGameById(this.progress, payload);
+        if (!record) {
+          await this.openProgressModal('games');
+          return;
+        }
+        const confirmed = await this.askConfirm({
+          title: 'Удалить партию из архива?',
+          text: `${formatDateTime(record.date)} · ${outcomeLabel(record.outcome)}. Это действие нельзя отменить.`,
+          confirmLabel: 'Удалить',
+          cancelLabel: 'Оставить',
+          danger: true,
+          icon: 'trash',
+        });
+        if (confirmed) {
+          this.progress.games = this.progress.games.filter((game) => game.id !== payload);
+          this.progress.updatedAt = new Date().toISOString();
+          saveProgress(this.progress);
+          this.scheduleCloudPush();
+          this.toast('Партия удалена из архива', 'success');
+        }
+        await this.openProgressModal('games');
+        return;
+      }
+      case 'cloud-pull':
+        await this.cloudPullFlow();
+        return;
+      case 'cloud-connect':
+        await this.cloudConnectFlow(payload);
+        return;
+      case 'progress-reset':
+        await this.progressResetFlow();
+        return;
+      default:
+        await this.openProgressModal('stats');
+        return;
+    }
+  }
+
+  private fileStamp(date = new Date()): string {
+    const pad = (value: number): string => String(value).padStart(2, '0');
+    return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(
+      date.getHours(),
+    )}${pad(date.getMinutes())}`;
+  }
+
+  private recordFileName(record: GameRecord): string {
+    const date = new Date(record.date);
+    const stamp = Number.isNaN(date.getTime()) ? this.fileStamp() : this.fileStamp(date);
+    return `magic-chess-${stamp}.pgn`;
+  }
+
+  private downloadTextFile(content: string, filename: string, mime: string): void {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  private exportBackup(): void {
+    const backup = {
+      format: 'magic-chess-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      progress: this.progress,
+      settings: { ...this.settings, cloudCode: '' },
+    };
+    try {
+      this.downloadTextFile(
+        JSON.stringify(backup, null, 2),
+        `magic-chess-backup-${this.fileStamp()}.json`,
+        'application/json;charset=utf-8',
+      );
+      this.toast('Резервная копия скачана', 'success');
+    } catch {
+      this.toast('Не удалось скачать резервную копию', 'error');
+    }
+  }
+
+  private pickBackupFile(): void {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.style.display = 'none';
+    const cleanup = (): void => input.remove();
+    input.addEventListener(
+      'change',
+      () => {
+        const file = input.files?.[0];
+        cleanup();
+        if (file) void this.applyBackupFile(file);
+      },
+      { once: true },
+    );
+    input.addEventListener('cancel', cleanup, { once: true });
+    document.body.appendChild(input);
+    input.click();
+    window.setTimeout(cleanup, 60_000);
+  }
+
+  private async applyBackupFile(file: File): Promise<void> {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await file.text());
+    } catch {
+      this.toast('Не удалось прочитать JSON-файл', 'error');
+      return;
+    }
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      (parsed as { format?: unknown }).format !== 'magic-chess-backup'
+    ) {
+      this.toast('Файл не похож на резервную копию «Волшебных шахмат»', 'error');
+      return;
+    }
+    const backup = parsed as {
+      version?: unknown;
+      progress?: unknown;
+      settings?: unknown;
+    };
+    if (backup.version !== 1 || !backup.progress || typeof backup.progress !== 'object') {
+      this.toast('Файл резервной копии повреждён или несовместим', 'error');
+      return;
+    }
+    const importedProgress = normalizeProgress(backup.progress);
+    const importedSettings = backup.settings
+      ? normalizeSettings(backup.settings, {
+          ...this.settings,
+          cloudCode: this.settings.cloudCode,
+        })
+      : null;
+    const cloudConnected = Boolean(normalizeCloudCode(this.settings.cloudCode));
+    const games = importedProgress.games.length;
+    const unlocked = Object.keys(importedProgress.achievements).length;
+    const confirmed = await this.askConfirm({
+      title: 'Импортировать резервную копию?',
+      text: `В файле: ${games} ${plural(games, ['партия', 'партии', 'партий'])} в архиве и ${unlocked} ${plural(
+        unlocked,
+        ['достижение', 'достижения', 'достижений'],
+      )}. Текущий прогресс будет заменён.${cloudConnected ? ' Облачный снимок тоже будет перезаписан.' : ''}`,
+      confirmLabel: 'Импортировать',
+      cancelLabel: 'Отмена',
+      danger: true,
+      icon: 'upload',
+    });
+    if (!confirmed) {
+      await this.openProgressModal(
+        'cloud',
+        this.cloudNotice('Импорт отменён. Данные не изменены.', 'info'),
+      );
+      return;
+    }
+    this.cancelCloudPush();
+    this.progress = importedProgress;
+    saveProgress(this.progress);
+    this.lastUnlockedAchievements = [];
+    if (importedSettings) this.applyImportedSettings(importedSettings);
+    this.scheduleCloudPush(200);
+    this.toast('Резервная копия импортирована', 'success');
+    await this.openProgressModal(
+      'cloud',
+      this.cloudNotice('Резервная копия импортирована. Прогресс и партии обновлены.', 'success'),
+    );
+  }
+
+  private applyImportedSettings(settings: Settings): void {
+    this.settings = { ...settings, cloudCode: this.settings.cloudCode };
+    saveSettings(this.settings);
+    this.cancelCloudPush();
+    this.sound.setEnabled(this.settings.sound);
+    this.applyTheme(this.settings.theme);
+    this.applyBoardStyle();
+    this.updateSoundButton();
+    this.renderSettingsPanel();
+    this.renderPlayerBars();
+  }
+
+  private async openProgressModal(
+    initialTab: ProgressTab = 'stats',
+    initialCloud?: CloudUiState,
+  ): Promise<void> {
+    const cloud: CloudUiState = initialCloud ?? { busy: false, message: '', messageKind: 'info' };
+    let activeTab: ProgressTab = initialTab;
+    const refreshCloudPanel = (): void => {
+      const panel = this.modalRootEl.querySelector<HTMLElement>('[data-progress-panel="cloud"]');
+      if (panel) panel.innerHTML = cloudPanelHtml(this.progress, this.settings, cloud);
+    };
+    const showTab = (tab: ProgressTab): void => {
+      activeTab = tab;
+      this.modalRootEl.querySelectorAll<HTMLElement>('[data-progress-tab]').forEach((button) => {
+        const active = button.dataset.progressTab === tab;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-selected', String(active));
+      });
+      this.modalRootEl.querySelectorAll<HTMLElement>('[data-progress-panel]').forEach((panel) => {
+        const active = panel.dataset.progressPanel === tab;
+        panel.hidden = !active;
+        if (active && !panel.innerHTML.trim()) {
+          panel.innerHTML = panelHtmlForTab(tab, this.progress, this.settings, cloud);
+        }
+      });
+    };
+    const value = await this.showModal({
+      eyebrow: 'Профиль и архив',
+      title: 'Ваш прогресс',
+      subtitle: 'Статистика, достижения, сохранённые партии и облачная синхронизация.',
+      bodyHtml: progressBodyHtml(this.progress, activeTab, this.settings, cloud),
+      className: 'progress-modal',
+      closable: true,
+      actions: [{ value: 'close', label: 'Закрыть', className: 'btn btn-ghost' }],
+      onBodyClick: (event, finish) => {
+        const target = event.target as Element | null;
+        if (!target || typeof target.closest !== 'function') return;
+        const tabButton = target.closest<HTMLElement>('[data-progress-tab]');
+        if (tabButton) {
+          const next = tabButton.dataset.progressTab as ProgressTab | undefined;
+          if (next && next !== activeTab) showTab(next);
+          return;
+        }
+        const actionButton = target.closest<HTMLElement>('[data-progress-action]');
+        if (!actionButton || actionButton.hasAttribute('disabled')) return;
+        const action = actionButton.dataset.progressAction ?? '';
+        const gameId = actionButton.dataset.gameId ?? '';
+        switch (action) {
+          case 'game-pgn-copy': {
+            const record = savedGameById(this.progress, gameId);
+            if (record) void this.copyText(record.pgn, 'PGN скопирован в буфер обмена');
+            return;
+          }
+          case 'game-pgn-download': {
+            const record = savedGameById(this.progress, gameId);
+            if (record) {
+              this.downloadTextFile(
+                `${record.pgn}\n`,
+                this.recordFileName(record),
+                'application/x-chess-pgn;charset=utf-8',
+              );
+              this.toast('PGN скачан', 'success');
+            }
+            return;
+          }
+          case 'cloud-copy': {
+            const code = normalizeCloudCode(this.settings.cloudCode);
+            if (code) void this.copyText(formatCloudCode(code), 'Код синхронизации скопирован');
+            return;
+          }
+          case 'cloud-create':
+          case 'cloud-sync':
+          case 'cloud-disconnect':
+            void this.runCloudPanelAction(action, cloud, refreshCloudPanel);
+            return;
+          case 'backup-export':
+            this.exportBackup();
+            return;
+          case 'backup-import':
+            this.pickBackupFile();
+            return;
+          case 'cloud-connect': {
+            const input = this.modalRootEl.querySelector<HTMLInputElement>('#cloud-code-input');
+            const code = normalizeCloudCode(input?.value ?? '');
+            if (!code) {
+              this.toast(
+                'Код должен состоять из 20 символов: буквы и цифры без I, O, 0 и 1',
+                'error',
+              );
+              input?.focus();
+              return;
+            }
+            finish(`progress-action:cloud-connect:${code}`);
+            return;
+          }
+          case 'replay':
+            if (gameId) finish(`replay:${gameId}`);
+            return;
+          default:
+            finish(`progress-action:${action}:${gameId}`);
+        }
+      },
+    });
+    if (!value) return;
+    if (value.startsWith('replay:')) {
+      await this.openReplayModal(value.slice('replay:'.length));
+      return;
+    }
+    if (value.startsWith('progress-action:')) {
+      const rest = value.slice('progress-action:'.length);
+      const separator = rest.indexOf(':');
+      const action = separator === -1 ? rest : rest.slice(0, separator);
+      const payload = separator === -1 ? '' : rest.slice(separator + 1);
+      await this.handleProgressClosedAction(action, payload);
+    }
+  }
+
+  private replayBoardContentHtml(chess: Chess, bottomColor: Color): string {
+    const squaresHtml: string[] = [];
+    const piecesHtml: string[] = [];
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const file = bottomColor === 'w' ? col : 7 - col;
+        const rank = bottomColor === 'w' ? 8 - row : row + 1;
+        const square = `${String.fromCharCode(97 + file)}${rank}` as Square;
+        const isLight = (file + rank) % 2 === 0;
+        const labels =
+          (col === 0 ? `<span class="coord coord-rank">${rank}</span>` : '') +
+          (row === 7 ? `<span class="coord coord-file">${square[0]}</span>` : '');
+        squaresHtml.push(
+          `<div class="square ${isLight ? 'sq-light' : 'sq-dark'}" data-square="${square}">${labels}</div>`,
+        );
+        const piece = chess.get(square);
+        if (!piece) continue;
+        const x = bottomColor === 'w' ? file : 7 - file;
+        const y = bottomColor === 'w' ? 8 - rank : rank - 1;
+        piecesHtml.push(
+          `<div class="piece piece-${piece.color}" data-square="${square}" data-color="${piece.color}" data-type="${piece.type}" style="--x:${x};--y:${y}"><div class="piece-inner"><img src="${pieceUrl(
+            this.effectivePieceSet(),
+            piece.color,
+            piece.type,
+          )}" alt="" draggable="false"></div></div>`,
+        );
+      }
+    }
+    return `<div class="squares">${squaresHtml.join('')}</div><div class="pieces">${piecesHtml.join('')}</div>`;
+  }
+
+  private async openReplayModal(gameId: string): Promise<void> {
+    const record = savedGameById(this.progress, gameId);
+    if (!record) {
+      await this.openProgressModal('games');
+      return;
+    }
+    const moves = record.moves.slice();
+    const total = moves.length;
+    const chess = new Chess();
+    const orientation = record.playerColor;
+    let ply = 0;
+    const boardStyleAttr =
+      this.settings.boardStyle === 'auto' ? '' : ` data-board-style="${this.settings.boardStyle}"`;
+    const where =
+      record.mode === 'bot'
+        ? record.opponentLabel
+        : `Онлайн${record.room ? ` · комната ${record.room}` : ''}`;
+    const fullMoves = Math.ceil(total / 2);
+    const toplineMeta = `${where} · ${fullMoves} ${plural(fullMoves, ['ход', 'хода', 'ходов'])} · ${formatDuration(record.durationSeconds)}`;
+    const bodyHtml = `<div class="replay-wrap">
+      <div class="replay-topline">
+        <span class="game-badge is-${record.outcome}">${escapeHtml(outcomeLabel(record.outcome))}</span>
+        <span class="replay-meta">${escapeHtml(toplineMeta)}</span>
+      </div>
+      <div class="replay-board-frame board-frame"${boardStyleAttr}>
+        <div class="board replay-board" role="img" aria-label="Просмотр сохранённой партии">${this.replayBoardContentHtml(
+          chess,
+          orientation,
+        )}</div>
+      </div>
+      <div class="replay-controls">
+        <button type="button" class="icon-btn" data-replay-nav="start" title="В начало" aria-label="В начало" disabled>${icon('skipBack', 18)}</button>
+        <button type="button" class="icon-btn" data-replay-nav="prev" title="Назад" aria-label="Предыдущий ход" disabled>${icon('chevronLeft', 18)}</button>
+        <span class="replay-status" data-replay-status aria-live="polite">Начальная позиция</span>
+        <button type="button" class="icon-btn" data-replay-nav="next" title="Вперёд" aria-label="Следующий ход"${total === 0 ? ' disabled' : ''}>${icon('chevronRight', 18)}</button>
+        <button type="button" class="icon-btn" data-replay-nav="end" title="В конец" aria-label="В конец"${total === 0 ? ' disabled' : ''}>${icon('skipForward', 18)}</button>
+      </div>
+      <div class="replay-extra">
+        <span class="replay-counter" data-replay-counter>0 / ${total}</span>
+        <div class="replay-extra-actions">
+          <button type="button" class="btn btn-secondary btn-small" data-replay-action="copy-pgn">${icon('copy', 15)}<span>Копировать PGN</span></button>
+          <button type="button" class="btn btn-secondary btn-small" data-replay-action="download-pgn">${icon('download', 15)}<span>Скачать PGN</span></button>
+        </div>
+      </div>
+    </div>`;
+
+    const updateView = (): void => {
+      const board = this.modalRootEl.querySelector<HTMLElement>('.replay-board');
+      if (board) board.innerHTML = this.replayBoardContentHtml(chess, orientation);
+      const status = this.modalRootEl.querySelector<HTMLElement>('[data-replay-status]');
+      if (status) {
+        status.textContent =
+          ply === 0 ? 'Начальная позиция' : `Ход ${Math.ceil(ply / 2)}: ${moves[ply - 1] ?? ''}`;
+      }
+      const counter = this.modalRootEl.querySelector<HTMLElement>('[data-replay-counter]');
+      if (counter) counter.textContent = `${ply} / ${total}`;
+      const atStart = ply === 0;
+      const atEnd = ply >= total;
+      this.modalRootEl.querySelectorAll<HTMLButtonElement>('[data-replay-nav]').forEach((button) => {
+        const nav = button.dataset.replayNav;
+        button.disabled = nav === 'start' || nav === 'prev' ? atStart : atEnd;
+      });
+    };
+    const goTo = (target: number): void => {
+      const clamped = Math.max(0, Math.min(total, target));
+      chess.reset();
+      for (let i = 0; i < clamped; i++) {
+        try {
+          chess.move(moves[i]);
+        } catch {
+          break;
+        }
+      }
+      ply = chess.history().length;
+      updateView();
+    };
+
+    const value = await this.showModal({
+      eyebrow: `Сохранённая партия · ${formatDateTime(record.date)}`,
+      title: outcomeLabel(record.outcome),
+      subtitle: record.detail,
+      bodyHtml,
+      className: 'replay-modal',
+      closable: true,
+      emblem: {
+        icon: record.outcome === 'win' ? 'trophy' : record.outcome === 'lose' ? 'flag' : 'draw',
+        variant: record.outcome,
+      },
+      actions: [
+        { value: 'progress', label: 'К прогрессу', className: 'btn btn-secondary', icon: 'chart' },
+        {
+          value: 'close',
+          label: 'Закрыть',
+          className: 'btn btn-primary',
+          icon: 'check',
+          autofocus: true,
+        },
+      ],
+      onBodyClick: (event) => {
+        const target = event.target as Element | null;
+        if (!target || typeof target.closest !== 'function') return;
+        const navButton = target.closest<HTMLButtonElement>('[data-replay-nav]');
+        if (navButton) {
+          const nav = navButton.dataset.replayNav;
+          if (nav === 'start') goTo(0);
+          else if (nav === 'prev') goTo(ply - 1);
+          else if (nav === 'next') goTo(ply + 1);
+          else if (nav === 'end') goTo(total);
+          return;
+        }
+        const actionButton = target.closest<HTMLElement>('[data-replay-action]');
+        if (!actionButton) return;
+        const action = actionButton.dataset.replayAction;
+        if (action === 'copy-pgn') {
+          void this.copyText(record.pgn, 'PGN скопирован в буфер обмена');
+        } else if (action === 'download-pgn') {
+          this.downloadTextFile(
+            `${record.pgn}\n`,
+            this.recordFileName(record),
+            'application/x-chess-pgn;charset=utf-8',
+          );
+          this.toast('PGN скачан', 'success');
+        }
+      },
+    });
+    if (value === 'progress') await this.openProgressModal('games');
   }
 
   // ---------------------------------------------------------------------------
@@ -2027,6 +3054,7 @@ export class ChessApp {
   }
 
   private makeSession(role: 'host' | 'guest', roomCode = ''): OnlineSession {
+    this.remoteAvatar = null;
     let session: OnlineSession;
     session = new OnlineSession(
       role,
@@ -2184,6 +3212,9 @@ export class ChessApp {
     this.localColor = session.role === 'host' ? this.onlineHostColor : opposite(this.onlineHostColor);
     this.hideOnlineOverlay(false);
     this.prepareNewGame(this.onlineTimeControl, this.localColor);
+    if (session.role === 'guest') {
+      session.send({ t: 'profile', avatar: this.settings.avatar });
+    }
     this.sound.play('start');
   }
 
@@ -2198,6 +3229,14 @@ export class ChessApp {
         this.onlineTimeControl = message.timeControl;
         this.onlineRoom = this.session.roomCode;
         this.enterOnlineGame();
+        break;
+      }
+      case 'profile': {
+        this.remoteAvatar = message.avatar;
+        this.renderPlayerBars();
+        if (this.session.role === 'host') {
+          this.session.send({ t: 'profile', avatar: this.settings.avatar });
+        }
         break;
       }
       case 'move': {
@@ -2850,7 +3889,7 @@ export class ChessApp {
           .map(
             (piece, index) => `
               <button type="button" class="promotion-choice" data-promo="${piece}"${index === 0 ? ' data-autofocus' : ''}>
-                <img src="${pieceUrl(this.theme.pieceSet, color, piece)}" alt="" draggable="false">
+                <img src="${pieceUrl(this.effectivePieceSet(), color, piece)}" alt="" draggable="false">
                 <span>${labels[piece]}</span>
               </button>`,
           )

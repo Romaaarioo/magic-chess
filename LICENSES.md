@@ -14,11 +14,16 @@
 
 | Набор | Где используется | Автор | Лицензия | Источник |
 | --- | --- | --- | --- | --- |
-| **Kiwen-Suwi** | темы «Светлая» и «Тёмная» | neverRare | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece/kiwen-suwi) |
-| **Chessnut** | тема «Классика» | Alexis Luengas | [Apache License 2.0](licenses/Apache-2.0-Chessnut.txt) | [LexLuengas/chessnut-pieces](https://github.com/LexLuengas/chessnut-pieces) |
-| **Fantasy** | тема «Магия» | Maurizio Monge | [MIT](licenses/MIT-Fantasy.txt) | [maurimo/chess-art](https://github.com/maurimo/chess-art) |
+| **Kiwen-Suwi** | «Модерн» (по умолчанию в темах «Светлая» и «Тёмная») | neverRare | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece/kiwen-suwi) |
+| **Chessnut** | «Классика» (по умолчанию в теме «Классика») | Alexis Luengas | [Apache License 2.0](licenses/Apache-2.0-Chessnut.txt) | [LexLuengas/chessnut-pieces](https://github.com/LexLuengas/chessnut-pieces) |
+| **Fantasy** | «Фэнтези» (по умолчанию в теме «Магия») | Maurizio Monge | [MIT](licenses/MIT-Fantasy.txt) | [maurimo/chess-art](https://github.com/maurimo/chess-art) |
+| **Celtic** | «Кельтские» | Maurizio Monge | [MIT](licenses/MIT-Celtic.txt) | [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece/celtic) |
+| **Firi** | «Золотые» | James Faure | [CC BY 4.0](licenses/CC-BY-4.0-Firi.txt) | [jfaure/Firi-pieceset](https://github.com/jfaure/Firi-pieceset) |
+| **RhosGFX** | «Тёплое дерево» | RhosGFX | [CC0 1.0](licenses/CC0-1.0-Rhosgfx.txt) | [rhosgfx.itch.io](https://rhosgfx.itch.io/) |
 
-Атрибуция Kiwen-Suwi: `licenses/CC-BY-4.0-Kiwen-Suwi.txt`.
+Атрибуция Kiwen-Suwi: `licenses/CC-BY-4.0-Kiwen-Suwi.txt`. Наборы можно выбирать
+независимо от темы в разделе «Кастомизация». Цветовые схемы досок созданы средствами
+проекта и не используют сторонние изображения.
 
 ## Шрифты
 
@@ -46,6 +51,13 @@
 (`broker.hivemq.com`) как резервный. Авторы проекта не связаны с этими сервисами.
 Не отправляйте через игру конфиденциальные данные: сообщения проходят через публичный
 брокер и защищены только случайным кодом комнаты.
+
+Облачное сохранение прогресса и партий работает через публичный брокер HiveMQ:
+снимок шифруется AES-GCM ключом, выведенным из кода синхронизации, и публикуется
+как retained-сообщение. В топик попадает только хэш кода. Брокер может удалить
+retained-сообщения, а сам механизм не заменяет аккаунт и базу данных; в приложении
+есть резервное копирование и импорт JSON. Ответственность за сохранность кода
+синхронизации лежит на пользователе.
 
 ## Вдохновение
 

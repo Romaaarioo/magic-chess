@@ -51,6 +51,8 @@ export function shellTemplate(): string {
         <div class="theme-switch" role="group" aria-label="Оформление">
           ${themeButtons}
         </div>
+        <button type="button" class="icon-btn" data-action="customize" id="customize-btn" aria-label="Кастомизация" title="Кастомизация">${icon('palette', 20)}</button>
+        <button type="button" class="icon-btn" data-action="progress" id="progress-btn" aria-label="Прогресс и достижения" title="Прогресс и достижения">${icon('chart', 20)}</button>
         <button type="button" class="icon-btn" data-action="sound" id="sound-btn" aria-label="Звук" aria-pressed="true" title="Звук"></button>
         <button type="button" class="icon-btn" data-action="install" id="install-btn" aria-label="Установить приложение" title="Установить приложение" hidden>${icon('install', 20)}</button>
         <button type="button" class="icon-btn" data-action="help" id="help-btn" aria-label="Правила и справка" title="Правила и справка">${icon('help', 20)}</button>
@@ -241,8 +243,12 @@ export function helpBodyHtml(): string {
         </ul>
       </section>
       <section>
+        <h3>${icon('palette', 18)}<span>Кастомизация и прогресс</span></h3>
+        <p>В шапке есть кнопки «Кастомизация» (палитра) и «Прогресс» (график). В кастомизации выбираются наборы фигур, доски, аватар и эффект победы. В прогрессе — статистика, достижения, архив партий с просмотром по ходам, облачный код синхронизации и резервная копия JSON.</p>
+      </section>
+      <section>
         <h3>${icon('crown', 18)}<span>Благодарности</span></h3>
-        <p>Наборы фигур: Kiwen-Suwi (neverRare, CC BY 4.0), Chessnut (Alexis Luengas, Apache 2.0), Fantasy (Maurizio Monge, MIT). Шрифты: Manrope и Playfair Display (SIL OFL). Игра вдохновлена волшебными шахматами, но использует только собственные и открытые материалы. <a href="https://github.com/Romaaarioo/magic-chess/blob/main/LICENSES.md" target="_blank" rel="noopener">Лицензии</a>.</p>
+        <p>Наборы фигур: Kiwen-Suwi (neverRare, CC BY 4.0), Chessnut (Alexis Luengas, Apache 2.0), Fantasy и Celtic (Maurizio Monge, MIT), Firi (James Faure, CC BY 4.0), RhosGFX (CC0). Шрифты: Manrope и Playfair Display (SIL OFL). Игра вдохновлена волшебными шахматами, но использует только собственные и открытые материалы. <a href="https://github.com/Romaaarioo/magic-chess/blob/main/LICENSES.md" target="_blank" rel="noopener">Лицензии</a>.</p>
       </section>
     </div>
   `;
