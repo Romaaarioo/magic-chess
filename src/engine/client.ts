@@ -11,11 +11,7 @@ export class EngineClient {
   private pending = new Map<number, PendingRequest>();
   private seq = 0;
 
-  constructor() {
-    this.spawn();
-  }
-
-  private spawn(): void {
+  private spawn(): Worker {
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (event: MessageEvent<EngineResponse>) => {
       const response = event.data;
@@ -34,16 +30,19 @@ export class EngineClient {
       }
     };
     worker.onerror = () => {
-      this.rejectAll(new Error('Ошибка движка'));
-      worker.terminate();
-      if (this.worker === worker) this.spawn();
+      if (this.worker === worker) {
+        this.worker = null;
+        worker.terminate();
+        this.rejectAll(new Error('Ошибка движка'));
+      }
     };
     this.worker = worker;
+    return worker;
   }
 
   analyze(fen: string, options: EngineOptions): Promise<EngineResult> {
-    const worker = this.worker;
-    if (!worker) return Promise.reject(new Error('Движок недоступен'));
+    // Воркер создаётся лениво: при первом ходе бота или запросе подсказки.
+    const worker = this.worker ?? this.spawn();
     const id = ++this.seq;
     const request: EngineRequest = { id, fen, options };
     return new Promise<EngineResult>((resolve, reject) => {
@@ -55,9 +54,10 @@ export class EngineClient {
   /** Прерывает все текущие расчёты (например, при старте новой партии). */
   reset(): void {
     this.rejectAll(new Error('cancelled'));
-    this.worker?.terminate();
-    this.worker = null;
-    this.spawn();
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
   }
 
   dispose(): void {
