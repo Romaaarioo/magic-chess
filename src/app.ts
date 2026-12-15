@@ -38,6 +38,7 @@ import {
   type Square,
   type ThemeId,
   type ThemeInfo,
+  type ViewMode,
   type VictoryEffectId,
 } from './core/types';
 import {
@@ -84,6 +85,13 @@ import {
   type ProgressTab,
 } from './ui/progress-ui';
 import { helpBodyHtml, shellTemplate } from './ui/templates';
+import type {
+  Board3DHighlights,
+  Board3DMoveInfo,
+  Board3DPiece,
+  Board3DStyle,
+  Board3DView,
+} from './ui/board3d';
 
 type MoveSource = 'local' | 'bot' | 'remote';
 type GameOutcome = 'win' | 'lose' | 'draw';
@@ -239,6 +247,8 @@ export class ChessApp {
   private modalRootEl!: HTMLDivElement;
   private toastRootEl!: HTMLDivElement;
   private fxCanvasEl!: HTMLCanvasElement;
+  private board3dEl!: HTMLDivElement;
+  private board3dLoaderEl!: HTMLDivElement;
   private soundBtnEl!: HTMLButtonElement;
   private installBtnEl!: HTMLButtonElement;
   private overlayEl!: HTMLDivElement;
@@ -256,6 +266,12 @@ export class ChessApp {
   private joinCodeInput!: HTMLInputElement;
   private createRoomBtn!: HTMLButtonElement;
   private joinFormEl!: HTMLFormElement;
+
+  // 3D-вид
+  private board3d: Board3DView | null = null;
+  private board3dInitPromise: Promise<boolean> | null = null;
+  private viewModeRequestId = 0;
+  private focused3dSquare: Square | null = null;
 
   private pieceEls = new Map<Square, HTMLDivElement>();
   private squareEls = new Map<Square, HTMLButtonElement>();
@@ -287,6 +303,7 @@ export class ChessApp {
     this.applyTheme(this.settings.theme, true);
     this.updateSoundButton();
     this.handleDeepLink();
+    if (this.settings.viewMode === '3d') void this.setViewMode('3d');
 
     window.setInterval(() => this.tickClock(), 200);
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -321,6 +338,8 @@ export class ChessApp {
     this.modalRootEl = byId<HTMLDivElement>('modal-root');
     this.toastRootEl = byId<HTMLDivElement>('toast-root');
     this.fxCanvasEl = byId<HTMLCanvasElement>('fx-canvas');
+    this.board3dEl = byId<HTMLDivElement>('board-3d');
+    this.board3dLoaderEl = byId<HTMLDivElement>('board3d-loading');
     this.soundBtnEl = byId<HTMLButtonElement>('sound-btn');
     this.installBtnEl = byId<HTMLButtonElement>('install-btn');
     this.overlayEl = byId<HTMLDivElement>('online-overlay');
@@ -349,6 +368,9 @@ export class ChessApp {
     this.boardEl.addEventListener('click', this.onBoardClick);
     this.boardEl.addEventListener('keydown', this.onBoardKeydown);
     this.boardEl.addEventListener('focusin', this.onBoardFocusIn);
+    this.board3dEl.addEventListener('keydown', this.onBoard3dKeydown);
+    this.board3dEl.addEventListener('focusin', this.onBoard3dFocusIn);
+    this.board3dEl.addEventListener('focusout', this.onBoard3dFocusOut);
     document.addEventListener('keydown', this.onGlobalKeydown);
     window.addEventListener('pointerdown', this.onFirstGesture, { capture: true, passive: true });
     window.addEventListener('keydown', this.onFirstGesture, { capture: true });
@@ -481,6 +503,9 @@ export class ChessApp {
         break;
       case 'progress':
         void this.openProgressModal('stats');
+        break;
+      case 'toggle-3d':
+        void this.setViewMode(this.settings.viewMode === '3d' ? '2d' : '3d');
         break;
       case 'hint':
         void this.requestHint();
@@ -624,6 +649,7 @@ export class ChessApp {
       this.sound.play('click');
     }
     this.renderPlayerBars();
+    this.board3d?.updateAppearance(this.board3dStyle());
     if (!initial) {
       void html.offsetHeight;
       if (this.themeSwitchTimer !== null) window.clearTimeout(this.themeSwitchTimer);
@@ -678,6 +704,7 @@ export class ChessApp {
     preloadPieceSet(this.effectivePieceSet());
     this.refreshPieceImages();
     this.renderPlayerBars();
+    this.board3d?.updateAppearance(this.board3dStyle());
     this.sound.play('click');
   }
 
@@ -685,6 +712,7 @@ export class ChessApp {
     this.settings.boardStyle = style;
     saveSettings(this.settings);
     this.applyBoardStyle();
+    this.board3d?.updateAppearance(this.board3dStyle());
     this.sound.play('click');
   }
 
@@ -710,7 +738,7 @@ export class ChessApp {
     await this.showModal({
       eyebrow: 'Оформление',
       title: 'Кастомизация',
-      subtitle: 'Набор фигур, доска, аватар и эффект победы. Изменения сохраняются автоматически.',
+      subtitle: 'Вид партии, набор фигур, доска, аватар и эффект победы. 3D-режим добавляет объёмную доску и разрубающие взятия.',
       bodyHtml,
       className: 'customizer-modal',
       closable: true,
@@ -735,7 +763,9 @@ export class ChessApp {
     const key = tile.dataset.custom;
     const value = tile.dataset.value;
     if (!value) return;
-    if (key === 'pieceSet' && (value === 'auto' || PIECE_SETS.some((set) => set.id === value))) {
+    if (key === 'viewMode' && (value === '2d' || value === '3d')) {
+      void this.setViewMode(value as ViewMode);
+    } else if (key === 'pieceSet' && (value === 'auto' || PIECE_SETS.some((set) => set.id === value))) {
       this.applyPieceSetChoice(value as PieceSetChoice);
     } else if (key === 'boardStyle' && BOARD_STYLES.some((board) => board.id === value)) {
       this.applyBoardStyleChoice(value as BoardStyleId);
@@ -876,6 +906,7 @@ export class ChessApp {
     this.renderPositionInstant();
     this.refreshSquareLabels();
     this.updateHighlights();
+    this.board3d?.setOrientation(this.orientation);
   }
 
   private renderPositionInstant(): void {
@@ -890,6 +921,7 @@ export class ChessApp {
         this.createPieceElement(square, piece.color, piece.type);
       }
     }
+    if (this.board3d) this.board3d.setPosition(this.board3dPieces());
   }
 
   private createPieceElement(square: Square, color: Color, type: PieceSymbol): HTMLDivElement {
@@ -1194,7 +1226,15 @@ export class ChessApp {
     const botMode = this.mode === 'bot';
     const active = this.result === null;
     const localTurn = active && this.game.turn() === this.getLocalColor();
-    const chips: { action: string; label: string; iconName: IconName; disabled: boolean; primary?: boolean }[] = [];
+    const chips: { action: string; label: string; iconName: IconName; disabled: boolean; primary?: boolean; active?: boolean }[] = [];
+
+    chips.push({
+      action: 'toggle-3d',
+      label: this.settings.viewMode === '3d' ? '2D-вид' : '3D-вид',
+      iconName: 'cube',
+      disabled: locked,
+      active: this.settings.viewMode === '3d',
+    });
 
     if (botMode) {
       const hintDisabled = !(
@@ -1255,7 +1295,7 @@ export class ChessApp {
 
     this.actionGridEl.innerHTML = chips
       .map(
-        (chip) => `<button type="button" class="action-btn${chip.primary ? ' is-primary' : ''}" data-action="${chip.action}"${chip.disabled ? ' disabled' : ''}>
+        (chip) => `<button type="button" class="action-btn${chip.primary ? ' is-primary' : ''}${chip.active ? ' is-active' : ''}" data-action="${chip.action}"${chip.disabled ? ' disabled' : ''}>
           <span class="action-icon">${icon(chip.iconName, 18)}</span>
           <span class="action-label">${escapeHtml(chip.label)}</span>
         </button>`,
@@ -1446,6 +1486,7 @@ export class ChessApp {
       this.squareEls.get(this.hintMove.to)?.classList.add('hint-to');
     }
     this.updatePieceSelection();
+    this.board3d?.setHighlights(this.board3dHighlights());
   }
 
   private updatePieceSelection(): void {
@@ -1705,6 +1746,26 @@ export class ChessApp {
     const victim = capturedSquare ? this.pieceEls.get(capturedSquare) : undefined;
     const victimImage = victim?.querySelector<HTMLImageElement>('img') ?? null;
     const slideMs = reduced ? 30 : isCapture ? 220 : 175;
+
+    if (this.settings.viewMode === '3d' && this.board3d) {
+      const info: Board3DMoveInfo = {
+        from: move.from,
+        to: move.to,
+        color: move.color,
+        piece: move.piece,
+        captured: move.captured,
+        promotion: move.promotion,
+        flags: move.flags,
+      };
+      this.sound.play(isCastle ? 'castle' : 'move');
+      await this.board3d.animateMove(info, {
+        reducedMotion: reduced,
+        onImpact: () => this.sound.play('capture'),
+        onPromote: () => this.sound.play('promote'),
+      });
+      if (gameId !== this.gameId) return;
+      return;
+    }
 
     if (!attacker) {
       await delay(slideMs);
@@ -2649,6 +2710,238 @@ export class ChessApp {
     this.updateSoundButton();
     this.renderSettingsPanel();
     this.renderPlayerBars();
+    void this.setViewMode(this.settings.viewMode);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Объёмный 3D-вид
+  // ---------------------------------------------------------------------------
+
+  private isView3DActive(): boolean {
+    return this.settings.viewMode === '3d' && this.board3d !== null;
+  }
+
+  private board3dStyle(): Board3DStyle {
+    return {
+      themeId: this.theme.id,
+      pieceSet: this.effectivePieceSet(),
+      boardStyle: this.settings.boardStyle,
+    };
+  }
+
+  private board3dPieces(): Board3DPiece[] {
+    const pieces: Board3DPiece[] = [];
+    const board = this.game.board();
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const piece = board[row][col];
+        if (!piece) continue;
+        pieces.push({
+          square: `${String.fromCharCode(97 + col)}${8 - row}` as Square,
+          color: piece.color,
+          type: piece.type,
+        });
+      }
+    }
+    return pieces;
+  }
+
+  private board3dHighlights(): Board3DHighlights {
+    return {
+      selected: this.selected,
+      legalMoves: this.selected
+        ? this.legalMoves.map((move) => ({
+            to: move.to,
+            captured: Boolean(move.captured) || move.flags.includes('e'),
+            flags: move.flags,
+          }))
+        : [],
+      lastMove: this.lastMove ? { from: this.lastMove.from, to: this.lastMove.to } : null,
+      checkSquare: this.game.inCheck() ? this.findKing(this.game.turn()) : null,
+      hint: this.hintMove,
+      focusedSquare: this.focused3dSquare,
+    };
+  }
+
+  private updateViewModeControls(): void {
+    this.renderActions();
+    updateCustomizerSelections(this.modalRootEl, this.settings, this.effectivePieceSet());
+  }
+
+  private showBoard3DLoader(): void {
+    this.board3dLoaderEl.hidden = false;
+  }
+
+  private hideBoard3DLoader(): void {
+    this.board3dLoaderEl.hidden = true;
+  }
+
+  private async setViewMode(mode: ViewMode): Promise<boolean> {
+    if (mode !== '2d' && mode !== '3d') return false;
+    if (this.opPending > 0) {
+      this.toast('Дождитесь завершения хода или анимации', 'info');
+      return false;
+    }
+    const requestId = ++this.viewModeRequestId;
+    this.settings.viewMode = mode;
+    saveSettings(this.settings);
+    this.updateViewModeControls();
+
+    if (mode === '2d') {
+      this.hideBoard3DLoader();
+      this.exit3DView();
+      return true;
+    }
+
+    if (this.board3d) {
+      this.enter3DView();
+      return true;
+    }
+
+    this.showBoard3DLoader();
+    const loaded = await this.ensureBoard3D();
+    if (requestId !== this.viewModeRequestId) {
+      return this.settings.viewMode === '3d' && loaded;
+    }
+    if (!loaded) {
+      this.settings.viewMode = '2d';
+      saveSettings(this.settings);
+      this.hideBoard3DLoader();
+      this.exit3DView();
+      this.updateViewModeControls();
+      this.toast('Не удалось запустить 3D-вид. Проверьте поддержку WebGL.', 'error');
+      return false;
+    }
+    this.hideBoard3DLoader();
+    this.enter3DView();
+    this.updateViewModeControls();
+    return true;
+  }
+
+  private async ensureBoard3D(): Promise<boolean> {
+    if (this.board3d) return true;
+    if (this.board3dInitPromise) return this.board3dInitPromise;
+    this.board3dInitPromise = (async () => {
+      try {
+        const { Board3DView } = await import('./ui/board3d');
+        const view = new Board3DView({
+          container: this.board3dEl,
+          onSquareClick: (square) => this.handleSquareTap(square),
+          getPosition: () => this.board3dPieces(),
+          style: this.board3dStyle(),
+          orientation: this.orientation,
+          reducedMotion: this.reducedMotion,
+        });
+        await view.init();
+        this.board3d = view;
+        return true;
+      } catch (error) {
+        console.error('Не удалось инициализировать 3D-вид', error);
+        return false;
+      } finally {
+        this.board3dInitPromise = null;
+      }
+    })();
+    return this.board3dInitPromise;
+  }
+
+  private enter3DView(): void {
+    const view = this.board3d;
+    if (!view) return;
+    const wasBoardFocus =
+      document.activeElement instanceof Element && this.boardEl.contains(document.activeElement);
+    this.boardFrameEl.classList.add('is-3d');
+    this.boardEl.classList.add('is-view-hidden');
+    this.board3dEl.hidden = false;
+    view.updateAppearance(this.board3dStyle());
+    view.setOrientation(this.orientation);
+    view.setPosition(this.board3dPieces());
+    view.setHighlights(this.board3dHighlights());
+    view.setActive(true);
+    view.resize();
+    if (wasBoardFocus) {
+      this.focused3dSquare = this.visualSquares()[0] ?? null;
+      this.board3dEl.focus({ preventScroll: true });
+      view.setHighlights(this.board3dHighlights());
+    }
+  }
+
+  private exit3DView(): void {
+    const wasActive = this.boardFrameEl.classList.contains('is-3d');
+    const was3DFocus =
+      document.activeElement === this.board3dEl ||
+      (document.activeElement instanceof Element && this.board3dEl.contains(document.activeElement));
+    this.boardFrameEl.classList.remove('is-3d');
+    this.boardEl.classList.remove('is-view-hidden');
+    this.board3dEl.hidden = true;
+    this.focused3dSquare = null;
+    this.board3d?.setActive(false);
+    if (wasActive) this.rebuildBoard();
+    if (was3DFocus) {
+      const first = this.visualSquares()[0];
+      const button = this.squareEls.get(first);
+      if (button) {
+        this.setRovingSquare(button);
+        button.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  private readonly onBoard3dFocusIn = (): void => {
+    if (!this.isView3DActive()) return;
+    if (!this.focused3dSquare) this.focused3dSquare = this.visualSquares()[0] ?? null;
+    this.board3d?.setHighlights(this.board3dHighlights());
+    this.updateBoard3dAria();
+  };
+
+  private readonly onBoard3dFocusOut = (): void => {
+    this.focused3dSquare = null;
+    this.board3d?.setHighlights(this.board3dHighlights());
+  };
+
+  private readonly onBoard3dKeydown = (event: KeyboardEvent): void => {
+    if (!this.isView3DActive()) return;
+    if (event.key.startsWith('Arrow')) {
+      event.preventDefault();
+      const square = this.focused3dSquare ?? this.visualSquares()[0];
+      if (!square) return;
+      const file = square.charCodeAt(0) - 97;
+      const rank = Number(square[1]);
+      let col = file;
+      let row = 8 - rank;
+      if (this.orientation === 'b') {
+        col = 7 - col;
+        row = 7 - row;
+      }
+      if (event.key === 'ArrowLeft') col--;
+      else if (event.key === 'ArrowRight') col++;
+      else if (event.key === 'ArrowUp') row--;
+      else if (event.key === 'ArrowDown') row++;
+      else return;
+      if (col < 0 || col > 7 || row < 0 || row > 7) return;
+      if (this.orientation === 'b') {
+        col = 7 - col;
+        row = 7 - row;
+      }
+      this.focused3dSquare = `${String.fromCharCode(97 + col)}${8 - row}` as Square;
+      this.board3d?.setHighlights(this.board3dHighlights());
+      this.updateBoard3dAria();
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (this.focused3dSquare) this.handleSquareTap(this.focused3dSquare);
+    }
+  };
+
+  private updateBoard3dAria(): void {
+    const square = this.focused3dSquare;
+    if (!square) return;
+    const piece = this.game.get(square);
+    const label = piece
+      ? `${square}, ${PIECE_LABELS_RU[piece.type][piece.color]}`
+      : `${square}, пусто`;
+    this.board3dEl.setAttribute('aria-label', `Объёмная доска. Фокус на клетке ${label}.`);
   }
 
   private async openProgressModal(

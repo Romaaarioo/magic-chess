@@ -94,8 +94,39 @@ export function customizerBodyHtml(settings: Settings, theme: ThemeInfo): string
     </button>`;
   }).join('');
 
+  const viewModeHtml = ([
+    {
+      id: '2d',
+      label: 'Классический 2D',
+      sub: 'Привычная доска, фигуры и анимации',
+      iconName: 'grid' as const,
+    },
+    {
+      id: '3d',
+      label: 'Волшебное 3D',
+      sub: 'Объёмная доска, поворот камеры и разрубающие взятия',
+      iconName: 'cube' as const,
+    },
+  ] as const)
+    .map((view) => {
+      const active = settings.viewMode === view.id;
+      return `<button type="button" class="choice-tile view-choice${active ? ' is-active' : ''}" data-custom="viewMode" data-value="${view.id}" aria-pressed="${active}">
+        <span class="view-choice-icon">${icon(view.iconName, 28)}</span>
+        <span class="choice-label">${escapeHtml(view.label)}${view.id === '3d' ? ' <em class="tile-badge">NEW</em>' : ''}</span>
+        <span class="choice-sub">${escapeHtml(view.sub)}</span>
+      </button>`;
+    })
+    .join('');
+
   return `
     <div class="customizer">
+      <section class="custom-section custom-view-section">
+        <div class="custom-section-head">
+          <h3>${icon('cube', 18)}<span>Вид партии</span></h3>
+          <span class="hint">Можно переключать в любой момент</span>
+        </div>
+        <div class="choice-grid choice-grid-view">${viewModeHtml}</div>
+      </section>
       <section class="custom-section">
         <div class="custom-section-head">
           <h3>${icon('crown', 18)}<span>Набор фигур</span></h3>
@@ -135,6 +166,7 @@ export function updateCustomizerSelections(
   pieceSet: PieceSetId,
 ): void {
   const values: Record<string, string> = {
+    viewMode: settings.viewMode,
     pieceSet: settings.pieceSet,
     boardStyle: settings.boardStyle,
     avatar: settings.avatar,

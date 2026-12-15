@@ -7,6 +7,7 @@ import './styles/board.css';
 import './styles/components.css';
 import './styles/fx.css';
 import './styles/customization.css';
+import './styles/board3d.css';
 import { registerSW } from 'virtual:pwa-register';
 import { ChessApp } from './app';
 

@@ -10,6 +10,7 @@ export type PieceSetChoice = 'auto' | PieceSetId;
 export type BoardStyleId = 'auto' | 'emerald' | 'wood' | 'ocean' | 'royal' | 'marble';
 export type AvatarId = 'person' | 'knight' | 'queen' | 'king' | 'wizard' | 'crown' | 'sparkles';
 export type VictoryEffectId = 'confetti' | 'fireworks' | 'sparkles' | 'none';
+export type ViewMode = '2d' | '3d';
 export type BotLevelId = 'novice' | 'amateur' | 'master' | 'expert';
 export type GameMode = 'bot' | 'online';
 
@@ -266,5 +267,6 @@ export const DEFAULT_SETTINGS = {
   boardStyle: 'auto' as BoardStyleId,
   avatar: 'person' as AvatarId,
   victoryEffect: 'confetti' as VictoryEffectId,
+  viewMode: '2d' as ViewMode,
   cloudCode: '',
 };

@@ -1,0 +1,67 @@
+/* --------------------------------------------------------------------------
+   Объёмный (3D) вид шахматной доски
+   -------------------------------------------------------------------------- */
+.board-3d {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: var(--board-radius);
+  outline: none;
+}
+
+.board-3d[hidden] {
+  display: none;
+}
+
+.board-3d:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.board-3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+}
+
+.board-3d-canvas:active {
+  cursor: grabbing;
+}
+
+.board.is-view-hidden {
+  display: none;
+}
+
+.board3d-loader {
+  position: absolute;
+  inset: 6px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: calc(var(--board-radius) + 3px);
+  background: var(--backdrop);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+.board3d-loader[hidden] {
+  display: none;
+}
+
+.action-btn.is-active {
+  border-color: var(--accent-border-strong);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+
+.action-btn.is-active .action-icon {
+  color: var(--accent-strong);
+}

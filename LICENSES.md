@@ -40,6 +40,7 @@
 
 - [chess.js](https://github.com/jhlywa/chess.js) — правила шахмат, BSD-2-Clause.
 - [MQTT.js](https://github.com/mqttjs/MQTT.js) — MQTT-клиент для браузера, MIT.
+- [three.js](https://github.com/mrdoob/three.js) — WebGL-рендер 3D-доски и фигур, MIT.
 - [Workbox](https://github.com/GoogleChrome/workbox) / [vite-plugin-pwa](https://github.com/vite-pwa/vite-plugin-pwa) — офлайн-кэш и service worker, MIT.
 
 Инструменты разработки (Vite, TypeScript, sharp, playwright-core, gh-pages) распространяются

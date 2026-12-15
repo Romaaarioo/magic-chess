@@ -13,6 +13,7 @@ import {
   type Color,
   type PieceSetChoice,
   type ThemeId,
+  type ViewMode,
   type VictoryEffectId,
 } from './types';
 import { randomChoice } from './util';
@@ -27,6 +28,7 @@ export interface Settings {
   boardStyle: BoardStyleId;
   avatar: AvatarId;
   victoryEffect: VictoryEffectId;
+  viewMode: ViewMode;
   cloudCode: string;
 }
 
@@ -60,6 +62,7 @@ export function normalizeSettings(raw: unknown, fallback: Settings): Settings {
   const victoryEffect = VICTORY_EFFECTS.some((item) => item.id === data.victoryEffect)
     ? (data.victoryEffect as VictoryEffectId)
     : fallback.victoryEffect;
+  const viewMode = data.viewMode === '3d' || data.viewMode === '2d' ? data.viewMode : fallback.viewMode;
   const cloudCode =
     typeof data.cloudCode === 'string' && data.cloudCode.length <= 64
       ? data.cloudCode
@@ -74,6 +77,7 @@ export function normalizeSettings(raw: unknown, fallback: Settings): Settings {
     boardStyle,
     avatar,
     victoryEffect,
+    viewMode,
     cloudCode,
   };
 }

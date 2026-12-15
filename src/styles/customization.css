@@ -340,6 +340,10 @@
   gap: 9px;
 }
 
+.choice-grid-view {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .choice-grid-pieces,
 .choice-grid-boards {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -381,6 +385,42 @@
   border-color: var(--accent);
   background: var(--theme-active-bg);
   box-shadow: var(--theme-active-shadow);
+}
+
+.view-choice {
+  align-items: center;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.view-choice-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  background: var(--switch-bg);
+  color: var(--accent-strong);
+}
+
+.view-choice .choice-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.tile-badge {
+  padding: 2px 6px;
+  border: 1px solid var(--accent-border-strong);
+  border-radius: 999px;
+  background: var(--selected-overlay);
+  color: var(--accent-strong);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  line-height: 1;
 }
 
 .choice-label {

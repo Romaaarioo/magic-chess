@@ -1,8 +1,8 @@
 {
   "name": "magic-chess",
   "private": true,
-  "version": "1.1.0",
-  "description": "Волшебные шахматы — PWA-игра с магической анимацией взятия, четырьмя темами, кастомизацией, ботом, сетевой игрой, прогрессом и облачным архивом партий.",
+  "version": "1.2.0",
+  "description": "Волшебные шахматы — PWA-игра с 3D-доской, разрубающими взятиями, четырьмя темами, кастомизацией, ботом, сетевой игрой, прогрессом и облачным архивом партий.",
   "homepage": "https://romaaarioo.github.io/magic-chess/",
   "repository": {
     "type": "git",
@@ -21,9 +21,11 @@
     "@fontsource-variable/manrope": "^5.3.2",
     "@fontsource-variable/playfair-display": "^5.3.1",
     "chess.js": "^1.4.0",
-    "mqtt": "^5.18.0"
+    "mqtt": "^5.18.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/three": "^0.187.0",
     "gh-pages": "^6.3.0",
     "playwright-core": "^1.65.2",
     "sharp": "^0.34.5",
